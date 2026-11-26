@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'redaksi_timezone' => env('REDAKSI_TIMEZONE', 'Asia/Jakarta'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

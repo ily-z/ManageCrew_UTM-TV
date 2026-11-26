@@ -2,192 +2,318 @@
 
 namespace App\Services;
 
+use App\Enums\PoinSumber;
 use App\Enums\StatusAbsensi;
-use App\Enums\TipeQr;
+use App\Enums\StatusApprovalIzin;
 use App\Models\AbsensiKegiatan;
 use App\Models\AbsensiPiket;
 use App\Models\JadwalPiket;
 use App\Models\Kegiatan;
-use App\Models\QrSession;
+use App\Models\KoreksiAbsensi;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AbsensiService
 {
-    public const QR_TTL_SECONDS = 45;
-
     public const TOLERANSI_TERLAMBAT_MENIT = 15;
 
     public const BUKA_SEBELUM_MENIT = 60;
 
-    public function getOrCreateActiveToken(TipeQr $tipe, int $referenceId): QrSession
-    {
-        return QrSession::where('tipe', $tipe->value)
-            ->where('reference_id', $referenceId)
-            ->aktif()
-            ->first()
-            ?? $this->generateToken($tipe, $referenceId);
-    }
+    public function __construct(private PoinService $poinService) {}
 
-    public function generateToken(TipeQr $tipe, int $referenceId): QrSession
+    /**
+     * @param  array{status: string, keterangan?: ?string, foto_file?: ?string, bukti_file?: ?string, lokasi_lat?: mixed, lokasi_lng?: mixed, kunci_permintaan?: ?string}  $data
+     * @return array{0: AbsensiPiket|AbsensiKegiatan, 1: string, 2: bool}
+     */
+    public function kirim(User $user, string $tipe, int $referenceId, array $data): array
     {
-        return QrSession::create([
-            'tipe' => $tipe,
-            'reference_id' => $referenceId,
-            'token' => Str::random(48),
-            'expired_at' => now()->addSeconds(self::QR_TTL_SECONDS),
-        ]);
+        return $this->simpan($user, $tipe, $referenceId, $data, 'form');
     }
 
     /**
-     * Proses scan QR oleh anggota. Mengembalikan model absensi yang tercatat.
-     *
-     * @return array{0: AbsensiPiket|AbsensiKegiatan, 1: string}
+     * @param  array{status: string, keterangan?: ?string, foto_file?: ?string, bukti_file?: ?string, lokasi_lat?: mixed, lokasi_lng?: mixed, kunci_permintaan?: ?string}  $data
+     * @return array{0: AbsensiPiket|AbsensiKegiatan, 1: string, 2: bool}
      */
-    public function scan(User $user, string $token): array
+    private function simpan(User $user, string $tipe, int $referenceId, array $data, string $kanal): array
     {
-        $session = QrSession::where('token', trim($token))->first();
-
-        if (! $session || $session->expired_at->isPast()) {
-            throw ValidationException::withMessages([
-                'token' => 'QR tidak valid atau sudah kedaluwarsa. Scan ulang QR terbaru.',
-            ]);
-        }
-
         if (! $user->status_aktif) {
-            throw ValidationException::withMessages([
-                'token' => 'Akun Anda nonaktif. Hubungi admin.',
-            ]);
+            throw ValidationException::withMessages(['status' => 'Akun Anda nonaktif. Hubungi admin.']);
         }
 
-        return match ($session->tipe) {
-            TipeQr::Piket => $this->scanPiket($user, $session),
-            TipeQr::Kegiatan => $this->scanKegiatan($user, $session),
-        };
-    }
-
-    private function scanPiket(User $user, QrSession $session): array
-    {
-        /** @var JadwalPiket|null $jadwal */
-        $jadwal = JadwalPiket::find($session->reference_id);
-
-        if (! $jadwal) {
-            throw ValidationException::withMessages(['token' => 'Jadwal piket tidak ditemukan.']);
+        $statusDiminta = StatusAbsensi::from($data['status']);
+        if (! in_array($statusDiminta, [StatusAbsensi::Hadir, StatusAbsensi::Izin, StatusAbsensi::Sakit], true)) {
+            throw ValidationException::withMessages(['status' => 'Status absensi tidak dikenal.']);
         }
 
-        $terjadwal = $jadwal->anggota()->where('users.id', $user->id)->exists();
-        if (! $terjadwal) {
-            throw ValidationException::withMessages([
-                'token' => 'Anda tidak terjadwal pada piket ini.',
-            ]);
-        }
-
-        [$mulai, $selesai] = $this->windowWaktu(
-            $jadwal->hari->copy()->setTimeFromTimeString($jadwal->jam_mulai),
-            $jadwal->hari->copy()->setTimeFromTimeString($jadwal->jam_selesai)
+        [$absensiClass, $kolomReferensi, $referensi, $mulai, $selesai, $periode] = $this->resolveReferensi(
+            $user,
+            $tipe,
+            $referenceId,
         );
 
         $now = now();
-        if ($now->lt($mulai)) {
+        if ($now->lt($mulai->copy()->subMinutes(self::BUKA_SEBELUM_MENIT))) {
             throw ValidationException::withMessages([
-                'token' => 'Window absensi piket belum dibuka ('.$mulai->format('H:i').').',
+                'status' => 'Window absensi belum dibuka ('.$mulai->format('H:i').').',
             ]);
         }
         if ($now->gt($selesai)) {
             throw ValidationException::withMessages([
-                'token' => 'Window absensi piket sudah ditutup.',
+                'status' => 'Window absensi sudah ditutup.',
             ]);
         }
 
-        /** @var AbsensiPiket $absensi */
-        $absensi = AbsensiPiket::firstOrCreate(
-            ['jadwal_piket_id' => $jadwal->id, 'user_id' => $user->id],
-            ['status' => StatusAbsensi::BelumAbsen]
-        );
-
-        if (! in_array($absensi->status, [StatusAbsensi::BelumAbsen, StatusAbsensi::Alpa], true)) {
-            throw ValidationException::withMessages([
-                'token' => "Anda sudah tercatat dengan status '{$absensi->status->getLabel()}' pada piket ini.",
-            ]);
+        if ($statusDiminta === StatusAbsensi::Hadir) {
+            if ($kanal === 'form') {
+                if (empty($data['foto_file'])) {
+                    throw ValidationException::withMessages(['foto' => 'Foto kehadiran wajib diambil.']);
+                }
+                if (! isset($data['lokasi_lat'], $data['lokasi_lng'])) {
+                    throw ValidationException::withMessages(['lokasi' => 'Lokasi wajib diaktifkan untuk absensi Hadir.']);
+                }
+            }
+        } else {
+            if (blank($data['keterangan'] ?? null)) {
+                throw ValidationException::withMessages(['keterangan' => 'Keterangan wajib diisi untuk Izin atau Sakit.']);
+            }
+            if (empty($data['bukti_file'])) {
+                throw ValidationException::withMessages(['bukti' => 'Bukti wajib diunggah untuk Izin atau Sakit.']);
+            }
         }
 
-        return [$this->catatKehadiran($absensi, $now, $mulai), 'piket'];
+        $kunci = $data['kunci_permintaan'] ?? null;
+
+        return DB::transaction(function () use (
+            $absensiClass,
+            $kolomReferensi,
+            $referenceId,
+            $user,
+            $statusDiminta,
+            $data,
+            $kanal,
+            $now,
+            $mulai,
+            $periode,
+            $kunci,
+            $tipe,
+        ) {
+            /** @var AbsensiPiket|AbsensiKegiatan|null $absensi */
+            $absensi = $absensiClass::where($kolomReferensi, $referenceId)
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($absensi && $kunci && $absensi->kunci_permintaan === $kunci) {
+                return [$absensi, $tipe, true];
+            }
+
+            if ($absensi && in_array($absensi->status, [StatusAbsensi::Hadir, StatusAbsensi::Terlambat], true)) {
+                throw ValidationException::withMessages([
+                    'status' => "Anda sudah tercatat dengan status '{$absensi->status->getLabel()}' pada sesi ini.",
+                ]);
+            }
+
+            if (! $absensi) {
+                $absensi = new $absensiClass;
+                $absensi->{$kolomReferensi} = $referenceId;
+                $absensi->user_id = $user->id;
+            }
+
+            $statusAkhir = $statusDiminta;
+            $waktuScan = null;
+
+            if ($statusDiminta === StatusAbsensi::Hadir) {
+                $batasTerlambat = $mulai->copy()->addMinutes(self::TOLERANSI_TERLAMBAT_MENIT);
+                $statusAkhir = $now->lte($batasTerlambat) ? StatusAbsensi::Hadir : StatusAbsensi::Terlambat;
+                $waktuScan = $now;
+            }
+
+            $absensi->status = $statusAkhir;
+            $absensi->waktu_scan = $waktuScan;
+            $absensi->waktu_terima = $now;
+            $absensi->dikirim_via = $kanal;
+            $absensi->keterangan = $data['keterangan'] ?? null;
+            $absensi->kunci_permintaan = $kunci;
+            $absensi->foto_file = $data['foto_file'] ?? $absensi->foto_file;
+            $absensi->bukti_file = $data['bukti_file'] ?? $absensi->bukti_file;
+
+            if (isset($data['lokasi_lat'])) {
+                $absensi->lokasi_lat = $data['lokasi_lat'];
+            }
+            if (isset($data['lokasi_lng'])) {
+                $absensi->lokasi_lng = $data['lokasi_lng'];
+            }
+
+            if ($statusAkhir === StatusAbsensi::Hadir || $statusAkhir === StatusAbsensi::Terlambat) {
+                $absensi->status_approval_izin = null;
+            } else {
+                $absensi->status_approval_izin = StatusApprovalIzin::Pending;
+            }
+
+            $absensi->save();
+
+            $this->sinkronkanPoin($absensi, $tipe, $periode);
+
+            return [$absensi->refresh(), $tipe, false];
+        });
     }
 
-    private function scanKegiatan(User $user, QrSession $session): array
-    {
-        /** @var Kegiatan|null $kegiatan */
-        $kegiatan = Kegiatan::find($session->reference_id);
+    public function koreksi(
+        User $pelaku,
+        string $tipe,
+        int $absensiId,
+        StatusAbsensi $statusBaru,
+        string $alasan,
+    ): AbsensiPiket|AbsensiKegiatan {
+        if (! in_array($statusBaru, [StatusAbsensi::Hadir, StatusAbsensi::Alpa, StatusAbsensi::Izin, StatusAbsensi::Sakit], true)) {
+            throw ValidationException::withMessages(['status' => 'Koreksi hanya untuk Hadir, Alpa, Izin, atau Sakit.']);
+        }
 
-        if (! $kegiatan || $kegiatan->status->value === 'draft') {
-            throw ValidationException::withMessages([
-                'token' => 'Kegiatan tidak ditemukan / belum aktif.',
+        $class = $tipe === 'piket' ? AbsensiPiket::class : AbsensiKegiatan::class;
+
+        return DB::transaction(function () use ($class, $absensiId, $pelaku, $statusBaru, $alasan, $tipe) {
+            /** @var AbsensiPiket|AbsensiKegiatan $absensi */
+            $absensi = $class::lockForUpdate()->findOrFail($absensiId);
+            $statusLama = $absensi->status;
+
+            if ($statusLama === $statusBaru) {
+                return $absensi;
+            }
+
+            $periode = $tipe === 'piket'
+                ? $absensi->jadwalPiket?->hari
+                : $absensi->kegiatan?->tanggal;
+
+            $absensi->status = $statusBaru;
+            if ($statusBaru === StatusAbsensi::Hadir) {
+                $absensi->waktu_scan ??= now();
+                $absensi->waktu_terima ??= now();
+                $absensi->status_approval_izin = null;
+            } elseif ($statusBaru === StatusAbsensi::Alpa) {
+                $absensi->status_approval_izin = null;
+            } else {
+                $absensi->status_approval_izin = StatusApprovalIzin::Approved;
+            }
+            $absensi->save();
+
+            KoreksiAbsensi::create([
+                'jenis' => $tipe,
+                'absensi_id' => $absensi->id,
+                'user_id' => $absensi->user_id,
+                'pelaku_id' => $pelaku->id,
+                'status_lama' => $statusLama,
+                'status_baru' => $statusBaru,
+                'alasan' => $alasan,
             ]);
+
+            $this->sinkronkanPoin($absensi, $tipe, $periode, $pelaku);
+
+            return $absensi->refresh();
+        });
+    }
+
+    public function sinkronkanPoin(
+        AbsensiPiket|AbsensiKegiatan $absensi,
+        string $tipe,
+        ?CarbonInterface $periode,
+        ?User $oleh = null,
+    ): void {
+        $user = $absensi->user;
+        $sumber = $tipe === 'piket' ? PoinSumber::Piket : PoinSumber::Kegiatan;
+
+        if ($absensi->status === StatusAbsensi::Hadir) {
+            $this->poinService->catat(
+                $user,
+                $sumber,
+                $absensi->id,
+                $periode,
+                $oleh,
+                'Absensi '.$tipe.' hadir',
+            );
+        } else {
+            $this->poinService->batalkan(
+                $user,
+                $sumber,
+                $absensi->id,
+                $oleh,
+                'Absensi '.$tipe.' tidak hadir',
+            );
+        }
+    }
+
+    /**
+     * @return array{0: class-string<AbsensiPiket|AbsensiKegiatan>, 1: string, 2: JadwalPiket|Kegiatan, 3: Carbon, 4: Carbon, 5: Carbon}
+     */
+    private function resolveReferensi(User $user, string $tipe, int $referenceId): array
+    {
+        if ($tipe === 'piket') {
+            /** @var JadwalPiket|null $jadwal */
+            $jadwal = JadwalPiket::find($referenceId);
+
+            if (! $jadwal) {
+                throw ValidationException::withMessages(['reference_id' => 'Jadwal piket tidak ditemukan.']);
+            }
+
+            if (! $jadwal->anggota()->where('users.id', $user->id)->exists()) {
+                throw ValidationException::withMessages(['reference_id' => 'Anda tidak terjadwal pada piket ini.']);
+            }
+
+            [$mulai, $selesai] = $this->windowWaktu(
+                $this->waktuLokal($jadwal->hari->toDateString(), $jadwal->jam_mulai),
+                $this->waktuLokal($jadwal->hari->toDateString(), $jadwal->jam_selesai),
+            );
+
+            return [AbsensiPiket::class, 'jadwal_piket_id', $jadwal, $mulai, $selesai, $jadwal->hari->copy()];
+        }
+
+        if ($tipe !== 'kegiatan') {
+            throw ValidationException::withMessages(['tipe' => 'Jenis absensi tidak dikenal.']);
+        }
+
+        /** @var Kegiatan|null $kegiatan */
+        $kegiatan = Kegiatan::find($referenceId);
+
+        if (! $kegiatan || ! $kegiatan->status->aktif()) {
+            throw ValidationException::withMessages(['reference_id' => 'Kegiatan tidak ditemukan / belum aktif / dibatalkan.']);
         }
 
         $terjadwal = DB::table('kegiatan_anggota')
             ->where('kegiatan_id', $kegiatan->id)
             ->where('user_id', $user->id)
             ->exists();
+
         if (! $terjadwal) {
-            throw ValidationException::withMessages([
-                'token' => 'Anda bukan peserta kegiatan ini.',
-            ]);
+            throw ValidationException::withMessages(['reference_id' => 'Anda bukan peserta kegiatan ini.']);
         }
 
         [$mulai, $selesai] = $this->windowWaktu(
-            $kegiatan->tanggal->copy()->setTimeFromTimeString($kegiatan->waktu_mulai),
-            $kegiatan->tanggal->copy()->setTimeFromTimeString($kegiatan->waktu_selesai)
+            $this->waktuLokal($kegiatan->tanggal->toDateString(), $kegiatan->waktu_mulai),
+            $this->waktuLokal($kegiatan->tanggal->toDateString(), $kegiatan->waktu_selesai),
         );
 
-        $now = now();
-        if ($now->lt($mulai)) {
-            throw ValidationException::withMessages([
-                'token' => 'Window absensi kegiatan belum dibuka ('.$mulai->format('H:i').').',
-            ]);
-        }
-        if ($now->gt($selesai)) {
-            throw ValidationException::withMessages([
-                'token' => 'Window absensi kegiatan sudah ditutup.',
-            ]);
-        }
-
-        /** @var AbsensiKegiatan $absensi */
-        $absensi = AbsensiKegiatan::firstOrCreate(
-            ['kegiatan_id' => $kegiatan->id, 'user_id' => $user->id],
-            ['status' => StatusAbsensi::BelumAbsen]
-        );
-
-        if (! in_array($absensi->status, [StatusAbsensi::BelumAbsen, StatusAbsensi::Alpa], true)) {
-            throw ValidationException::withMessages([
-                'token' => "Anda sudah tercatat dengan status '{$absensi->status->getLabel()}' pada kegiatan ini.",
-            ]);
-        }
-
-        return [$this->catatKehadiran($absensi, $now, $mulai), 'kegiatan'];
+        return [AbsensiKegiatan::class, 'kegiatan_id', $kegiatan, $mulai, $selesai, $kegiatan->tanggal->copy()];
     }
 
-    private function catatKehadiran(AbsensiPiket|AbsensiKegiatan $absensi, CarbonInterface $now, CarbonInterface $mulai): AbsensiPiket|AbsensiKegiatan
+    private function waktuLokal(string $tanggal, string $jam): Carbon
     {
-        $batasTerlambat = $mulai->copy()->addMinutes(self::TOLERANSI_TERLAMBAT_MENIT);
-        $absensi->waktu_scan = $now;
-        $absensi->status = $now->lte($batasTerlambat) ? StatusAbsensi::Hadir : StatusAbsensi::Terlambat;
-        $absensi->save();
-
-        return $absensi;
+        return Carbon::parse($tanggal.' '.$jam, config('app.redaksi_timezone', 'Asia/Jakarta'));
     }
 
     /**
-     * @return array{0: \Carbon\CarbonImmutable|\Carbon\Carbon, 1: \Carbon\CarbonImmutable|\Carbon\Carbon}
+     * @return array{0: Carbon, 1: Carbon}
      */
     private function windowWaktu(CarbonInterface $mulai, CarbonInterface $selesai): array
     {
-        return [
-            $mulai->copy()->subMinutes(self::BUKA_SEBELUM_MENIT),
-            $selesai,
-        ];
+        $mulai = Carbon::parse($mulai);
+        $selesai = Carbon::parse($selesai);
+
+        if ($selesai->lt($mulai)) {
+            $selesai = $selesai->addDay();
+        }
+
+        return [$mulai, $selesai];
     }
 }

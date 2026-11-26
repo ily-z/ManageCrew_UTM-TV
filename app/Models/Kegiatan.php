@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\JenisKegiatan;
 use App\Enums\StatusAbsensi;
 use App\Enums\StatusKegiatan;
+use App\Services\ProduksiService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 class Kegiatan extends Model
 {
@@ -33,6 +35,23 @@ class Kegiatan extends Model
             'jenis' => JenisKegiatan::class,
             'status' => StatusKegiatan::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::updated(function (self $kegiatan) {
+            if ($kegiatan->wasChanged('status') && $kegiatan->status === StatusKegiatan::Batal) {
+                app(ProduksiService::class)->batalkanKegiatan($kegiatan);
+            }
+        });
+
+        static::deleting(function (self $kegiatan) {
+            if ($kegiatan->penugasan()->exists()) {
+                throw ValidationException::withMessages([
+                    'kegiatan' => 'Kegiatan ini sudah punya riwayat penugasan. Batalkan kegiatan alih-alih menghapusnya.',
+                ]);
+            }
+        });
     }
 
     public function pembuat(): BelongsTo
@@ -65,8 +84,25 @@ class Kegiatan extends Model
         return $this->hasMany(Nilai::class);
     }
 
+    public function slot(): HasMany
+    {
+        return $this->hasMany(ProduksiSlot::class)->orderBy('urutan');
+    }
+
+    public function penugasan(): HasMany
+    {
+        return $this->hasMany(Penugasan::class);
+    }
+
+    public function penugasanAktif(): HasMany
+    {
+        return $this->hasMany(Penugasan::class)->whereNull('selesai_at');
+    }
+
     /**
      * Sinkronkan baris absensi kegiatan dengan daftar peserta saat ini.
+     * Baris yang sudah berisi keputusan (hadir/izin/sakit/alpa) dipertahankan
+     * agar riwayat crew yang di-rolling tidak hilang.
      */
     public function syncAbsensiRows(): void
     {
@@ -74,6 +110,7 @@ class Kegiatan extends Model
 
         AbsensiKegiatan::where('kegiatan_id', $this->id)
             ->whereNotIn('user_id', $userIds)
+            ->where('status', StatusAbsensi::BelumAbsen)
             ->delete();
 
         foreach ($userIds as $userId) {

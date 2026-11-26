@@ -32,7 +32,7 @@ class KegiatanForm
                     ->options(StatusKegiatan::class)
                     ->default('draft')
                     ->required()
-                    ->helperText('Absensi hanya aktif saat status bukan Draft.'),
+                    ->helperText('Absensi dan logbook hanya aktif saat status Berjalan atau Selesai.'),
                 TextInput::make('lokasi')
                     ->required()
                     ->maxLength(255)
@@ -47,22 +47,21 @@ class KegiatanForm
                     ->required(),
                 Textarea::make('deskripsi')
                     ->columnSpanFull(),
-                Repeater::make('peserta')
-                    ->relationship('peserta')
-                    ->label('Peserta & Tugas')
-                    ->helperText('Assign anggota beserta tugasnya (reporter, fotografer, editor, dsb). Baris absensi otomatis dibuat.')
+                Repeater::make('slot')
+                    ->relationship('slot')
+                    ->label('Slot Jobdesk')
+                    ->helperText('Tentukan slot produksi (dua kamerawan = dua slot). Crew diisi lewat tab "Penugasan & Rolling" setelah kegiatan disimpan.')
                     ->schema([
-                        Select::make('user_id')
-                            ->label('Anggota')
-                            ->relationship('user', 'name')
-                            ->searchable()
-                            ->preload()
-                            ->required()
-                            ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
-                        TextInput::make('tugas')
+                        TextInput::make('jobdesk')
+                            ->label('Jobdesk')
                             ->required()
                             ->maxLength(100)
-                            ->placeholder('reporter / fotografer / editor'),
+                            ->placeholder('Reporter / Kameramen / Editor'),
+                        TextInput::make('urutan')
+                            ->numeric()
+                            ->default(1)
+                            ->minValue(1)
+                            ->required(),
                     ])
                     ->columns(2)
                     ->defaultItems(0)

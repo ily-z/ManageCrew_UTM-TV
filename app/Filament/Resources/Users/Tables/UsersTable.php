@@ -30,8 +30,10 @@ class UsersTable
                 TextColumn::make('no_induk')
                     ->label('No. Induk')
                     ->toggleable(),
-                TextColumn::make('divisi')
+                TextColumn::make('divisiRelasi.nama')
+                    ->label('Divisi')
                     ->badge()
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('angkatan')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -40,13 +42,18 @@ class UsersTable
                 IconColumn::make('status_aktif')
                     ->boolean(),
                 TextColumn::make('created_at')
-                    ->dateTime()
+                    ->dateTime('d M Y H:i', config('app.redaksi_timezone', 'Asia/Jakarta'))
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('role')
                     ->options(UserRole::class),
+                SelectFilter::make('divisi_id')
+                    ->label('Divisi')
+                    ->relationship('divisiRelasi', 'nama')
+                    ->searchable()
+                    ->preload(),
                 TernaryFilter::make('status_aktif'),
             ])
             ->recordActions([

@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Kegiatan\Tables;
 
+use App\Enums\JenisKegiatan;
+use App\Enums\StatusKegiatan;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -36,12 +38,15 @@ class KegiatanTable
                 TextColumn::make('peserta_count')
                     ->counts('peserta')
                     ->label('Peserta'),
+                TextColumn::make('slot_count')
+                    ->counts('slot')
+                    ->label('Slot Jobdesk'),
             ])
             ->filters([
                 SelectFilter::make('jenis')
-                    ->options(\App\Enums\JenisKegiatan::class),
+                    ->options(JenisKegiatan::class),
                 SelectFilter::make('status')
-                    ->options(\App\Enums\StatusKegiatan::class),
+                    ->options(StatusKegiatan::class),
             ])
             ->recordActions([
                 ActionGroup::make([

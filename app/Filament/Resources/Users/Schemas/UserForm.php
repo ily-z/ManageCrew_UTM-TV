@@ -28,18 +28,26 @@ class UserForm
                     ->revealable()
                     ->nullable()
                     ->dehydrated(fn ($state) => filled($state))
-                    ->helperText('Kosongkan untuk anggota (login via Google). Diisi hanya untuk akun admin.'),
+                    ->helperText('Kosongkan untuk anggota (login via Google). Diisi untuk akun yang login dengan password.'),
                 Select::make('role')
                     ->options(UserRole::class)
-                    ->default('anggota')
-                    ->required(),
+                    ->default(UserRole::StaffMuda)
+                    ->required()
+                    ->live(),
+                Select::make('divisi_id')
+                    ->label('Divisi')
+                    ->relationship('divisiRelasi', 'nama')
+                    ->searchable()
+                    ->preload()
+                    ->requiredIf('role', UserRole::StaffAhli->value)
+                    ->helperText('Staff Ahli hanya memeriksa logbook anggota divisinya.'),
                 TextInput::make('no_induk')
                     ->label('No. Induk / NIS')
                     ->maxLength(50),
-                TextInput::make('divisi')
-                    ->maxLength(100),
                 TextInput::make('angkatan')
                     ->maxLength(20),
+                TextInput::make('jurusan')
+                    ->maxLength(255),
                 TextInput::make('no_hp')
                     ->tel()
                     ->maxLength(20),

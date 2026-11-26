@@ -8,12 +8,14 @@ use App\Filament\Resources\NilaiResource\Pages\ListNilais;
 use App\Filament\Resources\NilaiResource\Schemas\NilaiForm;
 use App\Filament\Resources\NilaiResource\Tables\NilaiTable;
 use App\Models\Nilai;
+use App\Support\PanelMenu;
 use BackedEnum;
-use UnitEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use UnitEnum;
 
 class NilaiResource extends Resource
 {
@@ -26,6 +28,38 @@ class NilaiResource extends Resource
     protected static ?string $modelLabel = 'Nilai';
 
     protected static ?int $navigationSort = 5;
+
+    public static function canViewAny(): bool
+    {
+        return PanelMenu::allows(auth()->user()?->role, PanelMenu::NILAI);
+    }
+
+    public static function canCreate(): bool
+    {
+        return (bool) auth()->user()?->canEvaluateMonthly();
+    }
+
+    public static function canEdit($record): bool
+    {
+        return (bool) auth()->user()?->canEvaluateMonthly();
+    }
+
+    public static function canDelete($record): bool
+    {
+        return (bool) auth()->user()?->canEvaluateMonthly();
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $user = auth()->user();
+
+        if ($user?->isKoordinator() && $user->divisi_id) {
+            $query->whereHas('user', fn (Builder $q) => $q->where('divisi_id', $user->divisi_id));
+        }
+
+        return $query;
+    }
 
     public static function form(Schema $schema): Schema
     {

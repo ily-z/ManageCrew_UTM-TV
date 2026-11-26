@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\StatusAbsensi;
-use App\Models\AbsensiPiket;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -44,6 +43,7 @@ class JadwalPiket extends Model
 
     /**
      * Sinkronkan baris absensi dengan daftar anggota piket saat ini.
+     * Baris yang sudah berisi keputusan dipertahankan agar riwayat tetap utuh.
      */
     public function syncAbsensiRows(): void
     {
@@ -51,6 +51,7 @@ class JadwalPiket extends Model
 
         AbsensiPiket::where('jadwal_piket_id', $this->id)
             ->whereNotIn('user_id', $userIds)
+            ->where('status', StatusAbsensi::BelumAbsen)
             ->delete();
 
         foreach ($userIds as $userId) {

@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\TipeQr;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Socialite\Facades\Socialite;
 
 class AuthController extends Controller
@@ -23,29 +25,41 @@ class AuthController extends Controller
         /** @var User|null $user */
         $user = User::where('email', $data['email'])->first();
 
-        if (! $user || ! $user->password || ! Auth::attempt($data)) {
+        if (! $user || ! $user->password || ! Auth::guard('web')->attempt($data)) {
             throw ValidationException::withMessages([
                 'email' => 'Email atau password salah.',
             ]);
         }
 
-        return response()->json($this->tokenPayload($user));
-    }
+        if (! $user->status_aktif) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
 
-    public function googleRedirect(): JsonResponse
-    {
+            throw ValidationException::withMessages([
+                'email' => 'Akun Anda dinonaktifkan admin.',
+            ]);
+        }
+
+        $request->session()->regenerate();
+
         return response()->json([
-            'url' => Socialite::driver('google')->stateless()->redirect()->getTargetUrl(),
+            'user' => $user->fresh()->load('divisiRelasi:id,nama'),
+            'redirect' => $user->role->homePath(),
         ]);
     }
 
-    public function googleCallback(Request $request): \Illuminate\Http\RedirectResponse|JsonResponse
+    public function googleRedirect(): RedirectResponse
+    {
+        return Socialite::driver('google')->redirect();
+    }
+
+    public function googleCallback(Request $request): RedirectResponse
     {
         try {
-            $googleUser = Socialite::driver('google')->stateless()->user();
+            $googleUser = Socialite::driver('google')->user();
         } catch (\Throwable $e) {
-            $frontend = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
-            return redirect()->away("{$frontend}/login?error=google");
+            return redirect()->away($this->frontendUrl('/login?error=google'));
         }
 
         /** @var User|null $user */
@@ -58,45 +72,51 @@ class AuthController extends Controller
                 'name' => $googleUser->getName(),
                 'email' => $googleUser->getEmail(),
                 'google_id' => $googleUser->getId(),
-                'role' => 'anggota',
+                'role' => UserRole::StaffMuda,
                 'foto' => $googleUser->getAvatar(),
             ]);
         } else {
             if (! $user->status_aktif) {
-                $frontend = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
-                return redirect()->away("{$frontend}/login?error=nonaktif");
+                return redirect()->away($this->frontendUrl('/login?error=nonaktif'));
             }
             $user->google_id ??= $googleUser->getId();
             $user->save();
         }
 
-        $payload = $this->tokenPayload($user);
-        $frontend = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
+        Auth::guard('web')->login($user, true);
+        $request->session()->regenerate();
 
-        return redirect()->away(
-            "{$frontend}/oauth/callback#token={$payload['token']}"
-        );
+        return redirect()->away($this->frontendUrl($user->role->homePath()));
     }
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['user' => $request->user()]);
+        return response()->json([
+            'user' => $request->user()->load('divisiRelasi:id,nama'),
+        ]);
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $token = $request->user()?->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
+
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json(['message' => 'Logged out']);
     }
 
-    private function tokenPayload(User $user): array
+    private function frontendUrl(string $path = ''): string
     {
-        $abilities = $user->isAdmin() ? ['admin'] : ['anggota'];
+        $base = rtrim(config('app.frontend_url') ?: env('FRONTEND_URL', url('/')), '/');
 
-        return [
-            'token' => $user->createToken('mobile-web', $abilities)->plainTextToken,
-            'user' => $user,
-        ];
+        return $base.$path;
     }
 }

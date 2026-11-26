@@ -1,21 +1,36 @@
 <?php
 
 use App\Http\Controllers\Admin\AbsensiExportController;
-use App\Http\Controllers\QrDisplayController;
+use App\Http\Controllers\Api\AuthController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/admin/export/absensi', AbsensiExportController::class)
-    ->middleware(['auth'])
-    ->name('admin.absensi.export');
+Route::get('/superadmin/export/absensi', AbsensiExportController::class)
+    ->middleware(['auth', 'aktif'])
+    ->name('superadmin.absensi.export');
 
-// Layar QR di kantor / lokasi kegiatan (khusus admin)
-Route::get('/qr-display', QrDisplayController::class)->middleware(['auth']);
+Route::get('/superadmin/laporan/absensi', [AbsensiExportController::class, 'cetak'])
+    ->middleware(['auth', 'aktif'])
+    ->name('superadmin.absensi.cetak');
+
+// Google OAuth harus berjalan di grup web agar sesi cookie tersedia.
+Route::prefix('api/auth/google')->group(function () {
+    Route::get('/redirect', [AuthController::class, 'googleRedirect']);
+    Route::get('/callback', [AuthController::class, 'googleCallback']);
+});
 
 // Landing page publik (UTM TV)
 Route::view('/', 'landing')->name('landing');
 
-// Named login untuk redirect middleware auth (halaman yang sama dengan SPA)
+// Satu halaman login untuk semua peran.
 Route::view('/login', 'app')->name('login');
+Route::view('/oauth/callback', 'app');
 
-// SPA anggota (React)
-Route::view('/{any}', 'app')->where('any', '^(?!api|admin|storage|build|qr-display).*$');
+Route::redirect('/admin/login', '/login');
+Route::redirect('/superadmin/login', '/login');
+Route::redirect('/staff-ahli/login', '/login');
+
+// Portal crew (React) — wajib login via sesi Sanctum.
+Route::middleware(['auth:sanctum', 'aktif'])->group(function () {
+    Route::view('/{any}', 'app')
+        ->where('any', '^(?!api|admin|superadmin|staff-ahli|storage|build|login|oauth).*$');
+});

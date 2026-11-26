@@ -3,8 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Enums\StatusAbsensi;
-use App\Models\AbsensiKegiatan;
-use App\Models\AbsensiPiket;
 use App\Models\JadwalPiket;
 use App\Models\Kegiatan;
 use Illuminate\Console\Command;
@@ -19,11 +17,15 @@ class MarkAlpa extends Command
     public function handle(): int
     {
         $now = now();
+        $zona = config('app.redaksi_timezone', 'Asia/Jakarta');
+        $wib = now($zona);
+        $tanggal = $wib->toDateString();
+        $jam = $wib->format('H:i:s');
 
         // --- Backfill: pastikan tiap anggota terjadwal punya baris absensi ---
-        JadwalPiket::query()->whereDate('hari', '<=', $now)->get()->each->syncAbsensiRows();
+        JadwalPiket::query()->whereDate('hari', '<=', $tanggal)->get()->each->syncAbsensiRows();
         Kegiatan::query()
-            ->whereDate('tanggal', '<=', $now)
+            ->whereDate('tanggal', '<=', $tanggal)
             ->whereIn('status', ['berjalan', 'selesai'])
             ->get()->each->syncAbsensiRows();
 
@@ -31,11 +33,11 @@ class MarkAlpa extends Command
         $piketTerlambat = DB::table('absensi_piket as a')
             ->join('jadwal_piket as j', 'j.id', '=', 'a.jadwal_piket_id')
             ->where('a.status', StatusAbsensi::BelumAbsen->value)
-            ->where(function ($q) use ($now) {
-                $q->whereDate('j.hari', '<', $now->toDateString())
-                    ->orWhere(function ($q2) use ($now) {
-                        $q2->whereDate('j.hari', '=', $now->toDateString())
-                            ->whereTime('j.jam_selesai', '<', $now->format('H:i:s'));
+            ->where(function ($q) use ($tanggal, $jam) {
+                $q->whereDate('j.hari', '<', $tanggal)
+                    ->orWhere(function ($q2) use ($tanggal, $jam) {
+                        $q2->whereDate('j.hari', '=', $tanggal)
+                            ->whereTime('j.jam_selesai', '<', $jam);
                     });
             })
             ->update([
@@ -48,11 +50,11 @@ class MarkAlpa extends Command
             ->join('kegiatan as k', 'k.id', '=', 'a.kegiatan_id')
             ->where('a.status', StatusAbsensi::BelumAbsen->value)
             ->whereIn('k.status', ['berjalan', 'selesai'])
-            ->where(function ($q) use ($now) {
-                $q->whereDate('k.tanggal', '<', $now->toDateString())
-                    ->orWhere(function ($q2) use ($now) {
-                        $q2->whereDate('k.tanggal', '=', $now->toDateString())
-                            ->whereTime('k.waktu_selesai', '<', $now->format('H:i:s'));
+            ->where(function ($q) use ($tanggal, $jam) {
+                $q->whereDate('k.tanggal', '<', $tanggal)
+                    ->orWhere(function ($q2) use ($tanggal, $jam) {
+                        $q2->whereDate('k.tanggal', '=', $tanggal)
+                            ->whereTime('k.waktu_selesai', '<', $jam);
                     });
             })
             ->update([

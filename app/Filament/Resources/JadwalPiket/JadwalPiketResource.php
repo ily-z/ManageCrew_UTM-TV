@@ -9,12 +9,13 @@ use App\Filament\Resources\JadwalPiket\RelationManagers\AbsensiRelationManager;
 use App\Filament\Resources\JadwalPiket\Schemas\JadwalPiketForm;
 use App\Filament\Resources\JadwalPiket\Tables\JadwalPiketTable;
 use App\Models\JadwalPiket;
+use App\Support\PanelMenu;
 use BackedEnum;
-use UnitEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use UnitEnum;
 
 class JadwalPiketResource extends Resource
 {
@@ -27,6 +28,26 @@ class JadwalPiketResource extends Resource
     protected static ?string $modelLabel = 'Jadwal Piket';
 
     protected static ?int $navigationSort = 2;
+
+    public static function canViewAny(): bool
+    {
+        return PanelMenu::allows(auth()->user()?->role, PanelMenu::JADWAL_PIKET);
+    }
+
+    public static function canCreate(): bool
+    {
+        return (bool) auth()->user()?->isAdminUtama();
+    }
+
+    public static function canEdit($record): bool
+    {
+        return (bool) auth()->user()?->isAdminUtama();
+    }
+
+    public static function canDelete($record): bool
+    {
+        return (bool) auth()->user()?->isAdminUtama();
+    }
 
     public static function form(Schema $schema): Schema
     {

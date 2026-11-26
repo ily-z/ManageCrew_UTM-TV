@@ -2,7 +2,86 @@
 
 @source '../js/**/*.{js,jsx}';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
+
+    --color-ink: #0f1330;
+    --color-brand: #283593;
+    --color-brand-2: #00a0e3;
+    --color-brand-text: #283593;
+    --color-accent: #ffd400;
+
+    --color-page: #f5f5f7;
+    --color-page-glass: rgba(245, 245, 247, 0.88);
+    --color-surface: #ffffff;
+    --color-surface-glass: rgba(255, 255, 255, 0.85);
+    --color-surface-soft: rgba(15, 19, 48, 0.04);
+    --color-line: rgba(15, 19, 48, 0.08);
+    --color-line-strong: rgba(15, 19, 48, 0.14);
+
+    --color-strong: #1e293b;
+    --color-body: #334155;
+    --color-mute: #475569;
+    --color-mute-soft: #64748b;
+    --color-mute-faint: #94a3b8;
+    --color-mute-ghost: #cbd5e1;
+}
+
+.dark {
+    --color-ink: #f2f4ff;
+    --color-brand-text: #7cb8ff;
+
+    --color-page: #0b0e24;
+    --color-page-glass: rgba(11, 14, 36, 0.88);
+    --color-surface: #141836;
+    --color-surface-glass: rgba(20, 24, 54, 0.85);
+    --color-surface-soft: rgba(255, 255, 255, 0.05);
+    --color-line: rgba(255, 255, 255, 0.08);
+    --color-line-strong: rgba(255, 255, 255, 0.14);
+
+    --color-strong: #e8ecf8;
+    --color-body: #d5dbec;
+    --color-mute: #b9c2da;
+    --color-mute-soft: #98a3c0;
+    --color-mute-faint: #7c8aa5;
+    --color-mute-ghost: #475273;
+}
+
+@layer base {
+    html {
+        -webkit-tap-highlight-color: transparent;
+        color-scheme: light;
+    }
+
+    html.dark {
+        color-scheme: dark;
+    }
+
+    body {
+        background-color: var(--color-page);
+        color: var(--color-body);
+        transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--color-brand-2);
+        outline-offset: 2px;
+    }
+
+    ::selection {
+        background: color-mix(in srgb, var(--color-brand-2) 24%, transparent);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+    }
 }

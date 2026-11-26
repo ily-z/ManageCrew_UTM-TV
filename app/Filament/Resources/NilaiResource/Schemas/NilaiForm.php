@@ -2,12 +2,12 @@
 
 namespace App\Filament\Resources\NilaiResource\Schemas;
 
-use Filament\Forms\Components\Grid;
-use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 
 class NilaiForm
 {
@@ -26,7 +26,7 @@ class NilaiForm
                 ->maxValue(100)
                 ->required()
                 ->reactive()
-                ->afterStateUpdated(function ($get, $set, $state) use ($key) {
+                ->afterStateUpdated(function ($get, $set, $state) {
                     self::hitungTotal($get, $set);
                 }))
             ->values()
@@ -57,11 +57,20 @@ class NilaiForm
                     ->preload()
                     ->required(),
                 Select::make('user_id')
-                    ->relationship('user', 'name')
+                    ->relationship('user', 'name', function (Builder $query) {
+                        $user = auth()->user();
+                        $query->crew();
+
+                        if ($user?->isKoordinator() && $user->divisi_id) {
+                            $query->where('divisi_id', $user->divisi_id);
+                        }
+
+                        return $query;
+                    })
                     ->searchable()
                     ->preload()
                     ->required()
-                    ->helperText('Sebaiknya hanya anggota yang terlibat kegiatan tersebut.'),
+                    ->helperText('Sebaiknya hanya anggota yang terlibat kegiatan tersebut. Koordinator hanya bisa menilai divisinya sendiri.'),
                 Section::make('Kriteria Penilaian (0-100)')->schema(self::kriteriaFields())->columns(2)->columnSpanFull(),
                 TextInput::make('nilai_total')
                     ->numeric()

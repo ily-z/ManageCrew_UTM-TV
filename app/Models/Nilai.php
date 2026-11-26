@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Nilai extends Model
 {
     protected $table = 'nilai';
+
     protected $fillable = [
         'kegiatan_id',
         'user_id',

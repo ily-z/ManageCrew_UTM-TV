@@ -2,9 +2,7 @@
 
 namespace App\Filament\Resources\AbsensiPiketResource\Tables;
 
-use App\Enums\StatusAbsensi;
 use App\Filament\Resources\AbsensiRekap\Tables\AbsensiRekapTable;
-use Filament\Actions\Action;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -19,6 +17,11 @@ class AbsensiPiketTable
                 TextColumn::make('user.name')
                     ->label('Anggota')
                     ->searchable(),
+                TextColumn::make('user.divisiRelasi.nama')
+                    ->label('Divisi')
+                    ->badge()
+                    ->placeholder('-')
+                    ->toggleable(),
                 TextColumn::make('jadwalPiket.hari')
                     ->label('Tanggal Piket')
                     ->date('d M Y')
@@ -30,15 +33,25 @@ class AbsensiPiketTable
                         : '-'),
                 TextColumn::make('waktu_scan')
                     ->label('Waktu Scan')
-                    ->dateTime('H:i')
+                    ->dateTime('H:i', config('app.redaksi_timezone', 'Asia/Jakarta'))
                     ->placeholder('-'),
+                TextColumn::make('waktu_terima')
+                    ->label('Diterima')
+                    ->dateTime('H:i', config('app.redaksi_timezone', 'Asia/Jakarta'))
+                    ->placeholder('-')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('status')
                     ->badge(),
+                IconColumn::make('foto_file')
+                    ->label('Foto')
+                    ->boolean()
+                    ->state(fn ($record) => filled($record->foto_file))
+                    ->url(fn ($record) => $record->foto_file ? url("/api/absensi/piket/{$record->id}/foto") : null, shouldOpenInNewTab: true),
                 IconColumn::make('bukti_file')
                     ->label('Bukti')
                     ->boolean()
                     ->state(fn ($record) => filled($record->bukti_file))
-                    ->url(fn ($record) => $record->bukti_file ? asset('storage/'.$record->bukti_file) : null, shouldOpenInNewTab: true),
+                    ->url(fn ($record) => $record->bukti_file ? url("/api/absensi/piket/{$record->id}/bukti") : null, shouldOpenInNewTab: true),
                 TextColumn::make('status_approval_izin')
                     ->label('Approval')
                     ->badge()
@@ -51,15 +64,7 @@ class AbsensiPiketTable
                 fn ($query, $date, $op) => $query->whereRelation('jadwalPiket', 'hari', $op, $date)
             ))
             ->recordActions([
-                Action::make('setStatus')
-                    ->label('Set Status Manual')
-                    ->icon('heroicon-m-pencil-square')
-                    ->form([
-                        \Filament\Forms\Components\Select::make('status')
-                            ->options(StatusAbsensi::class)
-                            ->required(),
-                    ])
-                    ->action(fn (array $data, $record) => $record->update(['status' => $data['status']])),
+                AbsensiRekapTable::koreksiAction('piket'),
                 ...AbsensiRekapTable::approveRejectActions(),
             ]);
     }

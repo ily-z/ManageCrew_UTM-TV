@@ -1,32 +1,45 @@
-const TOKEN_KEY = 'redaksi_token';
-
-export function getToken() {
-    return localStorage.getItem(TOKEN_KEY);
+function xsrfToken() {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
 }
 
-export function setToken(token) {
-    localStorage.setItem(TOKEN_KEY, token);
+export async function ensureCsrf() {
+    await fetch('/sanctum/csrf-cookie', {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+    });
 }
 
-export function clearToken() {
-    localStorage.removeItem(TOKEN_KEY);
-}
-
-export async function api(path, { method = 'GET', body, isForm = false } = {}) {
+export async function api(path, { method = 'GET', body, isForm = false, redirectOn401 = true } = {}) {
     const headers = { Accept: 'application/json' };
-    const token = getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const verb = method.toUpperCase();
     if (body && !isForm) headers['Content-Type'] = 'application/json';
 
-    const res = await fetch(`/api${path}`, {
-        method,
-        headers,
-        body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
-    });
+    async function send() {
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(verb)) {
+            const token = xsrfToken();
+            if (token) headers['X-XSRF-TOKEN'] = token;
+        }
+
+        return fetch(`/api${path}`, {
+            method,
+            headers,
+            credentials: 'include',
+            body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
+        });
+    }
+
+    let res = await send();
+
+    if (res.status === 419) {
+        await ensureCsrf();
+        res = await send();
+    }
 
     if (res.status === 401) {
-        clearToken();
-        window.location.href = '/login';
+        if (redirectOn401 && !window.location.pathname.startsWith('/login')) {
+            window.location.href = '/login';
+        }
         throw new Error('Sesi berakhir. Silakan login ulang.');
     }
 

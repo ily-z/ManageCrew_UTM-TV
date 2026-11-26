@@ -17,7 +17,6 @@ class ProfileController extends Controller
 
         $data = $request->validate([
             'no_hp' => ['nullable', 'string', 'max:20'],
-            'divisi' => ['nullable', 'string', 'max:100'],
             'angkatan' => ['nullable', 'string', 'max:20'],
             'foto' => ['nullable', 'image', 'max:2048'],
         ]);
@@ -35,7 +34,7 @@ class ProfileController extends Controller
 
         return response()->json([
             'message' => 'Profil diperbarui.',
-            'user' => $user->fresh(),
+            'user' => $user->fresh()->load('divisiRelasi:id,nama'),
         ]);
     }
 }

@@ -7,6 +7,8 @@ use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -24,11 +26,12 @@ class User extends Authenticatable implements FilamentUser
         'role',
         'no_induk',
         'divisi',
+        'divisi_id',
         'angkatan',
+        'jurusan',
         'no_hp',
         'foto',
         'status_aktif',
-        'personal_qr_token',
     ];
 
     protected $hidden = [
@@ -48,17 +51,64 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->isAdmin();
+        return $this->status_aktif
+            && $this->role->isStaff()
+            && $this->role->panelId() === $panel->getId();
+    }
+
+    public function divisiRelasi(): BelongsTo
+    {
+        return $this->belongsTo(Division::class, 'divisi_id');
+    }
+
+    public function divisiNama(): ?string
+    {
+        return $this->divisiRelasi?->nama ?? $this->divisi;
+    }
+
+    public function isAdminUtama(): bool
+    {
+        return $this->role === UserRole::SuperAdmin;
     }
 
     public function isAdmin(): bool
     {
-        return $this->role === UserRole::Admin;
+        return $this->isAdminUtama();
+    }
+
+    public function isKoordinator(): bool
+    {
+        return $this->role === UserRole::StaffAhli;
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->role->isStaff();
+    }
+
+    public function canApproveLogbook(): bool
+    {
+        return $this->role->canApproveLogbook();
+    }
+
+    public function canEvaluateMonthly(): bool
+    {
+        return $this->role->canEvaluateMonthly();
+    }
+
+    public function canViewAllDivisions(): bool
+    {
+        return $this->role->canViewAllDivisions();
+    }
+
+    public function scopeCrew($query)
+    {
+        return $query->where('role', UserRole::StaffMuda);
     }
 
     public function scopeAnggota($query)
     {
-        return $query->where('role', UserRole::Anggota);
+        return $query->where('role', UserRole::StaffMuda);
     }
 
     public function scopeAktif($query)
@@ -91,8 +141,33 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(Logbook::class);
     }
 
+    public function logbookHarian()
+    {
+        return $this->hasMany(LogbookHarian::class);
+    }
+
     public function nilai()
     {
         return $this->hasMany(Nilai::class);
+    }
+
+    public function poinMutasi(): HasMany
+    {
+        return $this->hasMany(PoinMutasi::class);
+    }
+
+    public function evaluasiBulanan(): HasMany
+    {
+        return $this->hasMany(EvaluasiBulanan::class);
+    }
+
+    public function penugasan(): HasMany
+    {
+        return $this->hasMany(Penugasan::class);
+    }
+
+    public function penugasanAktif(): HasMany
+    {
+        return $this->hasMany(Penugasan::class)->whereNull('selesai_at');
     }
 }

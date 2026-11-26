@@ -3,11 +3,8 @@
 namespace App\Filament\Resources\JadwalPiket\RelationManagers;
 
 use App\Enums\StatusAbsensi;
-use App\Enums\StatusApprovalIzin;
-use Filament\Actions\Action;
+use App\Filament\Resources\AbsensiRekap\Tables\AbsensiRekapTable;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Schemas\Schema;
-use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -39,7 +36,7 @@ class AbsensiRelationManager extends RelationManager
                     ->sortable(),
                 TextColumn::make('waktu_scan')
                     ->label('Waktu Scan')
-                    ->dateTime('d M Y H:i')
+                    ->dateTime('d M Y H:i', config('app.redaksi_timezone', 'Asia/Jakarta'))
                     ->placeholder('-'),
                 TextColumn::make('status')
                     ->badge(),
@@ -47,11 +44,16 @@ class AbsensiRelationManager extends RelationManager
                     ->limit(40)
                     ->placeholder('-')
                     ->toggleable(),
+                IconColumn::make('foto_file')
+                    ->label('Foto')
+                    ->boolean()
+                    ->state(fn ($record) => filled($record->foto_file))
+                    ->url(fn ($record) => $record->foto_file ? url("/api/absensi/piket/{$record->id}/foto") : null, shouldOpenInNewTab: true),
                 IconColumn::make('bukti_file')
                     ->label('Bukti')
                     ->boolean()
                     ->state(fn ($record) => filled($record->bukti_file))
-                    ->url(fn ($record) => $record->bukti_file ? asset('storage/'.$record->bukti_file) : null, shouldOpenInNewTab: true),
+                    ->url(fn ($record) => $record->bukti_file ? url("/api/absensi/piket/{$record->id}/bukti") : null, shouldOpenInNewTab: true),
                 TextColumn::make('status_approval_izin')
                     ->label('Approval')
                     ->badge()
@@ -61,41 +63,9 @@ class AbsensiRelationManager extends RelationManager
                 SelectFilter::make('status')
                     ->options(StatusAbsensi::class),
             ])
-            ->recordActions($this->izinActions());
-    }
-
-    private function izinActions(): array
-    {
-        return [
-            Action::make('approveIzin')
-                ->label('Setujui Izin')
-                ->icon('heroicon-m-check-circle')
-                ->color('success')
-                ->requiresConfirmation()
-                ->modalDescription('Setujui pengajuan izin/sakit anggota ini?')
-                ->visible(
-                    fn (Model $record) => $record->status_approval_izin === StatusApprovalIzin::Pending &&
-                        in_array($record->status, [StatusAbsensi::Izin, StatusAbsensi::Sakit], true)
-                )
-                ->action(function (Model $record) {
-                    $record->update(['status_approval_izin' => StatusApprovalIzin::Approved]);
-                }),
-            Action::make('rejectIzin')
-                ->label('Tolak Izin')
-                ->icon('heroicon-m-x-circle')
-                ->color('danger')
-                ->requiresConfirmation()
-                ->modalDescription('Tolak pengajuan? Status kembali ke Belum Absen dan bisa menjadi Alpa bila tidak absen.')
-                ->visible(
-                    fn (Model $record) => $record->status_approval_izin === StatusApprovalIzin::Pending &&
-                        in_array($record->status, [StatusAbsensi::Izin, StatusAbsensi::Sakit], true)
-                )
-                ->action(function (Model $record) {
-                    $record->update([
-                        'status_approval_izin' => StatusApprovalIzin::Rejected,
-                        'status' => StatusAbsensi::BelumAbsen,
-                    ]);
-                }),
-        ];
+            ->recordActions([
+                AbsensiRekapTable::koreksiAction('piket'),
+                ...AbsensiRekapTable::approveRejectActions(),
+            ]);
     }
 }

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, getToken, setToken } from './api';
+import { api, ensureCsrf } from './api';
 
 const AuthContext = createContext(null);
 
@@ -8,25 +8,23 @@ export function AuthProvider({ children }) {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        if (!getToken()) {
-            setLoading(false);
-            return;
-        }
-        api('/auth/me')
+        api('/auth/me', { redirectOn401: false })
             .then((d) => setUser(d.user))
             .catch(() => {})
             .finally(() => setLoading(false));
     }, []);
 
     async function loginWithPassword(email, password) {
+        await ensureCsrf();
         const d = await api('/auth/login', { method: 'POST', body: { email, password } });
-        setToken(d.token);
         setUser(d.user);
+        return d;
     }
 
-    function loginWithGoogleToken(token) {
-        setToken(token);
-        return api('/auth/me').then((d) => setUser(d.user));
+    async function refreshUser() {
+        const d = await api('/auth/me', { redirectOn401: false });
+        setUser(d.user);
+        return d.user;
     }
 
     async function logout() {
@@ -35,12 +33,16 @@ export function AuthProvider({ children }) {
         } catch {
             /* abaikan */
         }
-        localStorage.removeItem('redaksi_token');
+        try {
+            sessionStorage.clear();
+        } catch {
+            /* abaikan */
+        }
         setUser(null);
     }
 
     return (
-        <AuthContext.Provider value={{ user, setUser, loading, loginWithPassword, loginWithGoogleToken, logout }}>
+        <AuthContext.Provider value={{ user, setUser, loading, loginWithPassword, refreshUser, logout }}>
             {children}
         </AuthContext.Provider>
     );

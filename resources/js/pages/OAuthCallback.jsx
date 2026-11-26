@@ -1,23 +1,21 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth.jsx';
+import { api } from '../api';
+import { homeForRole } from '../ui.jsx';
 
 export default function OAuthCallback() {
-    const { loginWithGoogleToken } = useAuth();
     const navigate = useNavigate();
 
     useEffect(() => {
-        // Token dikirim backend via URL fragment: /oauth/callback#token=xxx
-        const hash = window.location.hash;
-        const match = hash.match(/token=([^&]+)/);
-        if (!match) {
-            navigate('/login?error=google', { replace: true });
-            return;
-        }
-        loginWithGoogleToken(decodeURIComponent(match[1]))
-            .then(() => navigate('/beranda', { replace: true }))
+        api('/auth/me', { redirectOn401: false })
+            .then((d) => navigate(homeForRole(d.user?.role), { replace: true }))
             .catch(() => navigate('/login?error=google', { replace: true }));
     }, []);
 
-    return <div className="p-8 text-center text-slate-500">Menyelesaikan login…</div>;
+    return (
+        <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-page">
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-mute-ghost border-t-amber-500" />
+            <p className="text-[13px] text-mute-soft">Menyelesaikan login…</p>
+        </div>
+    );
 }

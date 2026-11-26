@@ -11,6 +11,7 @@ enum StatusKegiatan: string implements HasColor, HasIcon, HasLabel
     case Draft = 'draft';
     case Berjalan = 'berjalan';
     case Selesai = 'selesai';
+    case Batal = 'batal';
 
     public function getLabel(): ?string
     {
@@ -18,6 +19,7 @@ enum StatusKegiatan: string implements HasColor, HasIcon, HasLabel
             self::Draft => 'Draft',
             self::Berjalan => 'Berjalan',
             self::Selesai => 'Selesai',
+            self::Batal => 'Batal',
         };
     }
 
@@ -27,6 +29,7 @@ enum StatusKegiatan: string implements HasColor, HasIcon, HasLabel
             self::Draft => 'gray',
             self::Berjalan => 'warning',
             self::Selesai => 'success',
+            self::Batal => 'danger',
         };
     }
 
@@ -36,6 +39,12 @@ enum StatusKegiatan: string implements HasColor, HasIcon, HasLabel
             self::Draft => 'heroicon-m-pencil-square',
             self::Berjalan => 'heroicon-m-play-circle',
             self::Selesai => 'heroicon-m-check-circle',
+            self::Batal => 'heroicon-m-x-circle',
         };
+    }
+
+    public function aktif(): bool
+    {
+        return in_array($this, [self::Berjalan, self::Selesai], true);
     }
 }
