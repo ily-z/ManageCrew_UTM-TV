@@ -156,6 +156,46 @@ class AbsensiApiTest extends TestCase
         $this->assertCount(1, Storage::disk('local')->allFiles('absensi/foto'));
     }
 
+    public function test_kirim_ulang_setelah_sesi_ditutup_mengembalikan_hasil_tersimpan(): void
+    {
+        Storage::fake('local');
+        $zona = config('app.redaksi_timezone', 'Asia/Jakarta');
+        $kemarin = now($zona)->subDay();
+
+        $jadwal = JadwalPiket::create([
+            'hari' => $kemarin->toDateString(),
+            'jam_mulai' => '09:00',
+            'jam_selesai' => '10:00',
+        ]);
+        $jadwal->anggota()->attach($this->crew->id);
+
+        $absensi = $this->crew->absensiPiket()->create([
+            'jadwal_piket_id' => $jadwal->id,
+            'status' => StatusAbsensi::Hadir,
+            'waktu_scan' => $kemarin->copy()->setTime(9, 5),
+            'waktu_terima' => $kemarin->copy()->setTime(9, 5),
+            'kunci_permintaan' => 'kunci-setelah-tutup',
+        ]);
+
+        Sanctum::actingAs($this->crew);
+
+        // Permintaan ulang identik tidak membawa foto/lokasi baru dan sesi sudah
+        // ditutup; server harus mengembalikan hasil yang sudah tersimpan.
+        $this->postJson('/api/absen/kirim', [
+            'tipe' => 'piket',
+            'reference_id' => $jadwal->id,
+            'status' => 'hadir',
+            'kunci_permintaan' => 'kunci-setelah-tutup',
+        ])->assertOk()->assertJson([
+            'tersimpan' => true,
+            'status' => StatusAbsensi::Hadir->value,
+        ]);
+
+        $this->assertSame(1, $this->crew->absensiPiket()->count());
+        $this->assertNull($absensi->refresh()->foto_file);
+        $this->assertSame(0, PoinMutasi::where('user_id', $this->crew->id)->count());
+    }
+
     public function test_crew_di_luar_jadwal_tidak_bisa_absen(): void
     {
         $jadwal = $this->jadwalHariIni();

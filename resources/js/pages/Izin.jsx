@@ -1,22 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { CalendarOff, FileText, Info } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CalendarOff, ChevronRight, FileText, Info } from 'lucide-react';
 import { api } from '../api';
 import {
+    Button,
     Card,
     Empty,
     ErrorState,
     Field,
-    FileField,
-    FormMessage,
+    List,
+    ListRow,
     PageHeader,
     Section,
     Segmented,
     Skeleton,
     StatusBadge,
-    btnPrimary,
     formatDate,
     formatDateTime,
-    inputCls,
 } from '../ui.jsx';
 
 export default function Izin() {
@@ -25,15 +25,9 @@ export default function Izin() {
     const [tipe, setTipe] = useState('piket');
     const [jenis, setJenis] = useState('izin');
     const [referenceId, setReferenceId] = useState('');
-    const [keterangan, setKeterangan] = useState('');
-    const [bukti, setBukti] = useState(null);
-    const [msg, setMsg] = useState('');
-    const [error, setError] = useState('');
-    const [busy, setBusy] = useState(false);
     const [memuat, setMemuat] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [reload, setReload] = useState(0);
-    const [riwayatKey, setRiwayatKey] = useState(0);
 
     useEffect(() => {
         let batal = false;
@@ -64,83 +58,43 @@ export default function Izin() {
         return () => { batal = true; };
     }, [reload]);
 
-    function pilihanSesi(t) {
-        return (t === 'piket' ? piket : kegiatan).filter((o) => o.can_absen);
-    }
+    const options = useMemo(
+        () => (tipe === 'piket' ? piket : kegiatan).filter((o) => o.can_absen),
+        [tipe, piket, kegiatan],
+    );
 
-    function changeTipe(t) {
-        setTipe(t);
-        const daftar = pilihanSesi(t);
+    function changeTipe(next) {
+        setTipe(next);
+        const daftar = (next === 'piket' ? piket : kegiatan).filter((o) => o.can_absen);
         setReferenceId(daftar[0] ? String(daftar[0].id) : '');
     }
 
-    async function submit(e) {
-        e.preventDefault();
-        setBusy(true);
-        setError('');
-        setMsg('');
-
-        if (!referenceId) {
-            setError('Pilih jadwal atau kegiatan terlebih dahulu.');
-            setBusy(false);
-            return;
-        }
-        if (keterangan.trim().length < 5) {
-            setError('Keterangan wajib diisi minimal 5 karakter.');
-            setBusy(false);
-            return;
-        }
-        if (!bukti) {
-            setError('Bukti izin atau sakit wajib diunggah.');
-            setBusy(false);
-            return;
-        }
-
-        const form = new FormData();
-        form.append('tipe', tipe);
-        form.append('reference_id', referenceId);
-        form.append('jenis', jenis);
-        form.append('keterangan', keterangan);
-        form.append('bukti', bukti);
-
-        try {
-            const d = await api('/absen/izin', { method: 'POST', body: form, isForm: true });
-            setMsg(d.message);
-            setKeterangan('');
-            setBukti(null);
-            setRiwayatKey((v) => v + 1);
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    const options = pilihanSesi(tipe);
+    const tujuan = referenceId
+        ? `/staff-muda/absen?tipe=${tipe}&id=${referenceId}&status=${jenis}`
+        : null;
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 pb-4">
             <PageHeader
                 eyebrow="Pengajuan"
                 title="Izin & Sakit"
-                description="Ajukan ketidakhadiran dengan bukti yang jelas agar mudah diperiksa koordinator."
+                description="Pilih sesi yang sedang dibuka, lalu lengkapi keterangan dan bukti pada formulir absensi."
             />
 
             {loadError && <ErrorState onRetry={() => setReload((v) => v + 1)}>{loadError}</ErrorState>}
 
             <div className="grid gap-6 lg:grid-cols-5 lg:items-start">
                 <div className="lg:col-span-3">
-                    <Section title="Formulir pengajuan">
+                    <Section title="Ajukan ketidakhadiran">
                         <Card>
                             {memuat ? (
                                 <div className="space-y-3">
                                     <Skeleton className="h-12 w-full" />
                                     <Skeleton className="h-12 w-full" />
-                                    <Skeleton className="h-24 w-full" />
                                     <Skeleton className="h-11 w-full" />
                                 </div>
                             ) : (
-                                <form onSubmit={submit} className="space-y-4" aria-busy={busy}>
+                                <div className="space-y-4">
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <Field as="div" label="Untuk">
                                             <Segmented
@@ -162,13 +116,12 @@ export default function Izin() {
 
                                     <Field
                                         label={tipe === 'piket' ? 'Jadwal piket' : 'Kegiatan'}
-                                        hint={options.length === 0 ? 'Belum ada sesi yang bisa diajukan.' : 'Hanya sesi yang sedang dibuka yang bisa diajukan.'}
+                                        hint={options.length === 0 ? 'Belum ada sesi yang bisa diajukan saat ini.' : 'Hanya sesi yang sedang dibuka yang dapat diajukan.'}
                                     >
                                         <select
-                                            required
                                             value={referenceId}
                                             onChange={(e) => setReferenceId(e.target.value)}
-                                            className={inputCls}
+                                            className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-[15px] text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-focus/30"
                                         >
                                             <option value="">— pilih —</option>
                                             {options.map((o) => (
@@ -180,44 +133,26 @@ export default function Izin() {
                                     </Field>
 
                                     {options.length === 0 && (
-                                        <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[13px] leading-relaxed text-amber-800 dark:text-amber-200">
+                                        <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-[13px] leading-relaxed text-amber-900 dark:text-amber-200">
                                             <Info size={15} className="mt-0.5 shrink-0" />
                                             <span>Belum ada jadwal {tipe === 'piket' ? 'piket' : 'kegiatan'} yang dapat diajukan.</span>
                                         </div>
                                     )}
 
-                                    <Field label="Keterangan" hint="Jelaskan alasan secara singkat dan jelas.">
-                                        <textarea
-                                            required
-                                            minLength={5}
-                                            rows={3}
-                                            value={keterangan}
-                                            onChange={(e) => setKeterangan(e.target.value)}
-                                            placeholder="Jelaskan alasan izin/sakit…"
-                                            className={inputCls}
-                                        />
-                                    </Field>
+                                    {tujuan ? (
+                                        <Button as={Link} to={tujuan} full size="lg">
+                                            Lanjut isi pengajuan <ChevronRight size={17} />
+                                        </Button>
+                                    ) : (
+                                        <Button type="button" full size="lg" disabled>
+                                            Lanjut isi pengajuan <ChevronRight size={17} />
+                                        </Button>
+                                    )}
 
-                                    <FileField
-                                        key={riwayatKey}
-                                        label="Bukti (wajib)"
-                                        accept="image/*,application/pdf"
-                                        onChange={(e) => setBukti(e.target.files?.[0] || null)}
-                                        fileName={bukti?.name}
-                                        hint="Unggah surat atau foto bukti (maks. 8 MB). Pastikan teks terbaca."
-                                    />
-
-                                    <FormMessage type="success">{msg}</FormMessage>
-                                    <FormMessage type="error">{error}</FormMessage>
-
-                                    <button
-                                        type="submit"
-                                        disabled={busy || options.length === 0}
-                                        className={`${btnPrimary} w-full`}
-                                    >
-                                        {busy ? 'Mengirim…' : 'Kirim pengajuan'}
-                                    </button>
-                                </form>
+                                    <p className="text-xs leading-relaxed text-mute-faint">
+                                        Keterangan, lampiran bukti, dan pengiriman diselesaikan pada satu formulir absensi. Kamu bisa kembali ke halaman ini untuk melihat status.
+                                    </p>
+                                </div>
                             )}
                         </Card>
                     </Section>
@@ -225,7 +160,7 @@ export default function Izin() {
 
                 <div className="lg:col-span-2">
                     <Section title="Riwayat absensi">
-                        <Riwayat refreshKey={riwayatKey} />
+                        <Riwayat />
                     </Section>
                 </div>
             </div>
@@ -233,10 +168,11 @@ export default function Izin() {
     );
 }
 
-function Riwayat({ refreshKey }) {
+function Riwayat() {
     const [data, setData] = useState({ piket: [], kegiatan: [] });
     const [memuat, setMemuat] = useState(true);
     const [error, setError] = useState('');
+    const [batas, setBatas] = useState(8);
 
     useEffect(() => {
         let batal = false;
@@ -252,12 +188,12 @@ function Riwayat({ refreshKey }) {
         });
 
         return () => { batal = true; };
-    }, [refreshKey]);
+    }, []);
 
-    const rows = [
+    const rows = useMemo(() => [
         ...data.piket.map((a) => ({ ...a, _tipe: 'Piket', _slot: formatDate(a.jadwal_piket?.hari) })),
         ...data.kegiatan.map((a) => ({ ...a, _tipe: 'Kegiatan', _slot: a.kegiatan?.nama })),
-    ];
+    ].sort((a, b) => new Date(b.waktu_terima || b.waktu_scan || 0) - new Date(a.waktu_terima || a.waktu_scan || 0)), [data]);
 
     if (memuat) {
         return (
@@ -277,13 +213,13 @@ function Riwayat({ refreshKey }) {
     }
 
     return (
-        <>
-            {rows.map((a) => (
-                <Card key={`${a._tipe}-${a.id}`}>
-                    <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <div className="truncate text-[14px] font-semibold text-ink">{a._slot}</div>
-                            <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.12em] text-mute-faint">
+        <div className="space-y-3">
+            <List>
+                {rows.slice(0, batas).map((a) => (
+                    <ListRow key={`${a._tipe}-${a.id}`}>
+                        <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold text-ink">{a._slot}</div>
+                            <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-mute-faint">
                                 <FileText size={12} /> {a._tipe}
                             </div>
                             {a.keterangan && <div className="mt-1 text-[13px] leading-relaxed text-mute-soft">{a.keterangan}</div>}
@@ -299,9 +235,15 @@ function Riwayat({ refreshKey }) {
                                 <StatusBadge status={a.status_approval_izin} />
                             )}
                         </div>
-                    </div>
-                </Card>
-            ))}
-        </>
+                    </ListRow>
+                ))}
+            </List>
+
+            {rows.length > batas && (
+                <Button type="button" variant="secondary" full onClick={() => setBatas((v) => v + 8)}>
+                    Tampilkan lebih banyak ({rows.length - batas} lagi)
+                </Button>
+            )}
+        </div>
     );
 }

@@ -7,13 +7,13 @@ use PHPUnit\Framework\TestCase;
 
 class UserRoleTest extends TestCase
 {
-    public function test_super_admin_memiliki_semua_hak_akses(): void
+    public function test_super_admin_hanya_membaca_logbook_dan_evaluasi(): void
     {
         $role = UserRole::SuperAdmin;
 
         $this->assertTrue($role->isStaff());
-        $this->assertTrue($role->canApproveLogbook());
-        $this->assertTrue($role->canEvaluateMonthly());
+        $this->assertFalse($role->canApproveLogbook());
+        $this->assertFalse($role->canEvaluateMonthly());
         $this->assertTrue($role->canViewAllDivisions());
         $this->assertTrue($role->canManageOperations());
     }

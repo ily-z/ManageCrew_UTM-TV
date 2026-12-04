@@ -1,10 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, Camera, Check, CheckCircle2, ChevronLeft, Loader2, Lock, MapPin, RefreshCw } from 'lucide-react';
 import { api } from '../api';
-import { Card, Field, FileField, FormMessage, Segmented, StatusBadge, formatDate, formatDateTime, inputCls } from '../ui.jsx';
+import {
+    Button,
+    Card,
+    Field,
+    FileField,
+    FormMessage,
+    Segmented,
+    Spinner,
+    StatusBadge,
+    formatDate,
+    formatDateTime,
+    inputCls,
+} from '../ui.jsx';
 
 const STATUS_FINAL = ['hadir', 'terlambat', 'izin', 'sakit'];
+const STATUS_PILIHAN = ['hadir', 'izin', 'sakit'];
 
 async function kompresFoto(file) {
     if (!file || !file.type.startsWith('image/') || file.size < 400 * 1024) return file;
@@ -43,15 +56,42 @@ function kunciPermintaan(tipe, id) {
     return kunci;
 }
 
+function initialStatus(value) {
+    return STATUS_PILIHAN.includes(value) ? value : 'hadir';
+}
+
+function useKeyboardOffset() {
+    const [offset, setOffset] = useState(0);
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        if (!viewport) return undefined;
+
+        const update = () => {
+            setOffset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+        };
+
+        update();
+        viewport.addEventListener('resize', update);
+        viewport.addEventListener('scroll', update);
+
+        return () => {
+            viewport.removeEventListener('resize', update);
+            viewport.removeEventListener('scroll', update);
+        };
+    }, []);
+
+    return offset;
+}
+
 export default function Absen() {
     const [params] = useSearchParams();
-    const navigate = useNavigate();
     const tipe = params.get('tipe') === 'kegiatan' ? 'kegiatan' : 'piket';
     const id = Number(params.get('id'));
 
     const [sesi, setSesi] = useState(null);
     const [memuat, setMemuat] = useState(true);
-    const [status, setStatus] = useState('hadir');
+    const [status, setStatus] = useState(() => initialStatus(params.get('status')));
     const [keterangan, setKeterangan] = useState('');
     const [foto, setFoto] = useState(null);
     const [preview, setPreview] = useState('');
@@ -64,6 +104,7 @@ export default function Absen() {
     const [hasil, setHasil] = useState(null);
     const [error, setError] = useState('');
     const fotoInput = useRef(null);
+    const keyboardOffset = useKeyboardOffset();
 
     const kunci = kunciPermintaan(tipe, id);
 
@@ -145,12 +186,13 @@ export default function Absen() {
         e.preventDefault();
         setError('');
 
+        let posisi = lokasi;
+
         if (status === 'hadir') {
             if (!foto) {
                 setError('Foto kehadiran wajib diambil.');
                 return;
             }
-            let posisi = lokasi;
             if (!posisi) {
                 posisi = await ambilLokasi();
             }
@@ -177,12 +219,12 @@ export default function Absen() {
         form.append('status', status);
         form.append('kunci_permintaan', kunci);
         if (keterangan) form.append('keterangan', keterangan);
-        if (foto) form.append('foto', foto);
-        if (bukti) form.append('bukti', bukti);
-        if (lokasi) {
-            form.append('lokasi_lat', String(lokasi.lat));
-            form.append('lokasi_lng', String(lokasi.lng));
+        if (status === 'hadir') {
+            if (foto) form.append('foto', foto);
+            form.append('lokasi_lat', String(posisi.lat));
+            form.append('lokasi_lng', String(posisi.lng));
         }
+        if (status !== 'hadir' && bukti) form.append('bukti', bukti);
 
         try {
             const d = await api('/absen/kirim', { method: 'POST', body: form, isForm: true });
@@ -198,7 +240,7 @@ export default function Absen() {
     if (memuat) {
         return (
             <div className="flex min-h-[60vh] items-center justify-center">
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-mute-ghost border-t-amber-500" />
+                <Spinner />
             </div>
         );
     }
@@ -206,7 +248,7 @@ export default function Absen() {
     if (!sesi) {
         return (
             <div className="mx-auto max-w-md space-y-4">
-                <Link to="/staff-muda" className="inline-flex items-center gap-1 text-sm font-medium text-mute-soft">
+                <Link to="/staff-muda" className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-mute-soft">
                     <ChevronLeft size={18} /> Kembali ke Hari ini
                 </Link>
                 <Card>
@@ -224,38 +266,35 @@ export default function Absen() {
     if (hasil) {
         return (
             <div className="mx-auto max-w-md space-y-4">
-                <Link to="/staff-muda" className="inline-flex items-center gap-1 text-sm font-medium text-mute-soft">
+                <Link to="/staff-muda" className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-mute-soft">
                     <ChevronLeft size={18} /> Kembali ke Hari ini
                 </Link>
 
                 <Card className="text-center">
                     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-500/10">
-                        <Check size={32} className="text-green-600 dark:text-green-400" strokeWidth={2.5} />
+                        <Check size={32} className="text-green-700 dark:text-green-400" strokeWidth={2.5} />
                     </div>
-                    <div className="mt-3 text-[19px] font-bold tracking-tight text-ink">
+                    <div className="mt-3 text-xl font-bold tracking-tight text-ink">
                         Absensi tersimpan
                     </div>
-                    <div className="mt-1 text-[14px] text-mute-soft">{nama}</div>
+                    <div className="mt-1 text-sm text-mute-soft">{nama}</div>
                     <div className="mt-1 text-[13px] text-mute-soft">{formatDate(tanggal)} · {jam}</div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2" aria-live="polite">
                         <StatusBadge status={hasil.status} />
-                        {hasil.tersimpan && <span className="text-[12px] font-medium text-green-700 dark:text-green-400">Sudah tercatat sebelumnya</span>}
+                        {hasil.tersimpan && <span className="text-xs font-medium text-green-800 dark:text-green-400">Sudah tercatat sebelumnya</span>}
                     </div>
 
-                    <div className="mt-3 rounded-xl bg-surface-soft px-3 py-2 text-[13px] text-mute" aria-live="polite">
+                    <div className="mt-3 rounded-xl bg-surface-soft px-3 py-2 text-[13px] text-mute">
                         Diterima {formatDateTime(hasil.waktu_terima || hasil.waktu_scan)}
                     </div>
 
-                    <Link
-                        to="/staff-muda"
-                        className="mt-5 flex min-h-11 w-full items-center justify-center rounded-xl bg-brand px-4 text-[15px] font-semibold text-white shadow-sm shadow-brand/20"
-                    >
+                    <Button as={Link} to="/staff-muda" full className="mt-5">
                         Kembali ke beranda
-                    </Link>
-                    <Link to="/staff-muda/izin" className="mt-2 flex min-h-11 w-full items-center justify-center rounded-xl text-[13px] font-semibold text-mute-soft hover:bg-surface-soft">
+                    </Button>
+                    <Button as={Link} to="/staff-muda/izin" variant="ghost" full className="mt-2">
                         Lihat riwayat absensi
-                    </Link>
+                    </Button>
                 </Card>
             </div>
         );
@@ -264,7 +303,7 @@ export default function Absen() {
     if (sudahLewat) {
         return (
             <div className="mx-auto max-w-md space-y-4">
-                <Link to="/staff-muda" className="inline-flex items-center gap-1 text-sm font-medium text-mute-soft">
+                <Link to="/staff-muda" className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-mute-soft">
                     <ChevronLeft size={18} /> Kembali ke Hari ini
                 </Link>
 
@@ -272,8 +311,8 @@ export default function Absen() {
                     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-surface-soft text-mute-soft">
                         <Lock size={28} />
                     </div>
-                    <div className="mt-3 text-[19px] font-bold tracking-tight text-ink">Sesi belum bisa diabsen</div>
-                    <div className="mt-1 text-[14px] text-mute-soft">{nama}</div>
+                    <div className="mt-3 text-xl font-bold tracking-tight text-ink">Sesi belum bisa diabsen</div>
+                    <div className="mt-1 text-sm text-mute-soft">{nama}</div>
                     <div className="mt-1 text-[13px] text-mute-soft">{formatDate(tanggal)} · {jam}</div>
                     <p className="mx-auto mt-3 max-w-xs text-[13px] leading-relaxed text-mute-soft">
                         {sesi.sedang_terbuka
@@ -281,12 +320,9 @@ export default function Absen() {
                             : 'Waktu absensi sesi ini sudah lewat.'}
                         {' '}Hubungi koordinator bila perlu koreksi.
                     </p>
-                    <Link
-                        to="/staff-muda"
-                        className="mt-5 flex min-h-11 w-full items-center justify-center rounded-xl bg-brand px-4 text-[15px] font-semibold text-white"
-                    >
+                    <Button as={Link} to="/staff-muda" full className="mt-5">
                         Kembali ke beranda
-                    </Link>
+                    </Button>
                 </Card>
             </div>
         );
@@ -294,22 +330,14 @@ export default function Absen() {
 
     return (
         <div className="mx-auto max-w-md space-y-4 pb-36 md:pb-24">
-            <Link to="/staff-muda" className="inline-flex items-center gap-1 text-sm font-medium text-mute-soft">
+            <Link to="/staff-muda" className="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-mute-soft">
                 <ChevronLeft size={18} /> Kembali ke Hari ini
             </Link>
 
             <div>
-                <h1 className="text-[24px] font-bold tracking-tight text-ink">Absen {tipe === 'piket' ? 'Piket' : 'Kegiatan'}</h1>
-                <div className="mt-1 text-[14px] font-medium text-mute">{nama}</div>
+                <h1 className="text-3xl font-semibold leading-[1.08] tracking-[-0.03em] text-ink">Absen {tipe === 'piket' ? 'Piket' : 'Kegiatan'}</h1>
+                <div className="mt-1 text-sm font-medium text-mute">{nama}</div>
                 <div className="text-[13px] text-mute-soft">{formatDate(tanggal)} · {jam}</div>
-            </div>
-
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-mute-faint">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-[11px] text-white">1</span>
-                <span>Status</span>
-                <span className="h-px flex-1 bg-line" aria-hidden="true" />
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand/10 text-[11px] text-brand-text dark:bg-brand-2/15">2</span>
-                <span>{status === 'hadir' ? 'Foto & lokasi' : 'Keterangan & bukti'}</span>
             </div>
 
             <Card>
@@ -333,7 +361,7 @@ export default function Absen() {
 
                     {status === 'hadir' ? (
                         <>
-                            <div className="rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-800 dark:text-amber-200">
+                            <div className="rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-900 dark:text-amber-200">
                                 Siapkan foto wajah di lokasi {tipe === 'piket' ? 'piket' : 'kegiatan'}. Foto dan lokasi hanya dipakai untuk verifikasi dan disimpan privat.
                             </div>
 
@@ -347,14 +375,15 @@ export default function Absen() {
                                 />
                                 {preview ? (
                                     <div className="space-y-2">
-                                        <img src={preview} alt="Pratinjau foto kehadiran" className="w-full rounded-xl object-cover" style={{ aspectRatio: '4 / 3' }} />
-                                        <button
+                                        <img src={preview} alt="Pratinjau foto kehadiran" className="w-full rounded-2xl object-cover" style={{ aspectRatio: '4 / 3' }} />
+                                        <Button
                                             type="button"
+                                            variant="secondary"
+                                            full
                                             onClick={() => fotoInput.current?.click()}
-                                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-[14px] font-semibold text-body transition hover:bg-surface-soft"
                                         >
                                             <RefreshCw size={16} /> Ganti foto
-                                        </button>
+                                        </Button>
                                     </div>
                                 ) : (
                                     <button
@@ -362,7 +391,7 @@ export default function Absen() {
                                         onClick={() => fotoInput.current?.click()}
                                         disabled={memprosesFoto}
                                         aria-busy={memprosesFoto}
-                                        className="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line-strong bg-surface-soft px-4 text-[14px] font-semibold text-mute transition hover:bg-surface-soft disabled:opacity-60"
+                                        className="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-surface-soft px-4 text-sm font-semibold text-mute transition hover:bg-surface-soft disabled:opacity-60"
                                     >
                                         <Camera size={24} /> {memprosesFoto ? 'Menyiapkan foto…' : 'Ambil atau pilih foto'}
                                     </button>
@@ -376,9 +405,9 @@ export default function Absen() {
                                         onClick={ambilLokasi}
                                         disabled={mencariLokasi}
                                         aria-busy={mencariLokasi}
-                                        className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-[14px] font-semibold transition disabled:opacity-60 ${
+                                        className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition disabled:opacity-60 ${
                                             lokasi
-                                                ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-400'
+                                                ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-500/30 dark:bg-green-500/10 dark:text-green-400'
                                                 : 'border-line-strong bg-surface text-body hover:bg-surface-soft'
                                         }`}
                                     >
@@ -386,7 +415,7 @@ export default function Absen() {
                                         {mencariLokasi ? 'Mencari lokasi…' : lokasi ? 'Perbarui lokasi' : 'Aktifkan lokasi'}
                                     </button>
                                     <div
-                                        className={`flex items-start gap-1.5 text-[12px] leading-relaxed ${lokasiError ? 'text-red-600 dark:text-red-400' : 'text-mute-soft'}`}
+                                        className={`flex items-start gap-1.5 text-xs leading-relaxed ${lokasiError ? 'text-red-700 dark:text-red-400' : 'text-mute-soft'}`}
                                         aria-live="polite"
                                     >
                                         {lokasiError
@@ -430,21 +459,26 @@ export default function Absen() {
             </Card>
 
             <div
-                className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-page-glass px-4 pt-3 backdrop-blur-xl md:bottom-6 md:left-1/2 md:w-full md:max-w-md md:-translate-x-1/2 md:rounded-2xl md:border md:border-line md:shadow-xl"
-                style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
+                className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+4.25rem)] z-10 border-t border-line bg-page-glass px-4 pt-3 backdrop-blur-xl md:bottom-6 md:left-1/2 md:w-full md:max-w-md md:-translate-x-1/2 md:rounded-2xl md:border md:border-line md:shadow-float"
+                style={{
+                    ...(keyboardOffset > 0 ? { bottom: `${keyboardOffset}px` } : {}),
+                    paddingBottom: '0.75rem',
+                }}
             >
                 <button
                     form="absen-form"
                     type="submit"
                     disabled={busy || memprosesFoto}
                     aria-busy={busy}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-[16px] font-bold text-white shadow-sm shadow-brand/20 transition hover:bg-[#1f2a78] active:scale-[0.99] disabled:opacity-50 dark:hover:bg-[#3a4bb8]"
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-base font-bold text-white shadow-sm shadow-brand/20 transition hover:bg-brand-hover active:scale-[0.99] disabled:opacity-50"
                 >
                     {busy ? <><Loader2 size={18} className="animate-spin" /> Mengirim…</> : memprosesFoto ? 'Menyiapkan foto…' : 'Kirim absensi'}
                 </button>
-                <p className="mt-1 text-center text-[10px] text-mute-faint">
-                    Isian tetap tersimpan bila jaringan terputus. Kirim ulang memakai kunci yang sama.
-                </p>
+                {error && (
+                    <p className="mt-1 text-center text-[11px] text-mute-faint">
+                        Isian tetap tersimpan bila jaringan terputus. Kirim ulang memakai kunci yang sama.
+                    </p>
+                )}
             </div>
         </div>
     );

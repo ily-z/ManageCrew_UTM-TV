@@ -79,7 +79,7 @@ export function ThemeToggle({ withLabel = false, className = '' }) {
             onClick={toggle}
             aria-label={label}
             title={label}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium text-mute-soft transition hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-2/50 ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-xl text-[13px] font-medium text-mute-soft transition hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page ${
                 withLabel ? 'w-full px-3' : 'w-11 justify-center px-0'
             } ${className}`}
         >

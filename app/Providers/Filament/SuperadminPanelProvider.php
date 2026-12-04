@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Dashboard;
+
 class SuperadminPanelProvider extends BaseRedaksiPanelProvider
 {
     protected string $panelId = 'superadmin';
@@ -9,4 +11,6 @@ class SuperadminPanelProvider extends BaseRedaksiPanelProvider
     protected string $panelPath = 'superadmin';
 
     protected bool $isDefault = true;
+
+    protected string $dashboardPage = Dashboard::class;
 }

@@ -90,7 +90,7 @@ class LogbookPointsTest extends TestCase
             ->count());
     }
 
-    public function test_super_admin_boleh_menyetujui_logbook(): void
+    public function test_super_admin_tidak_boleh_menyetujui_logbook(): void
     {
         $superAdmin = User::factory()->create(['role' => 'super_admin', 'status_aktif' => true]);
         $kegiatan = $this->kegiatanAktif();
@@ -104,14 +104,9 @@ class LogbookPointsTest extends TestCase
             null,
         );
 
-        app(LogbookService::class)->setujui($logbook, $superAdmin, $logbook->versi);
+        $this->expectException(ValidationException::class);
 
-        $this->assertSame('disetujui', $logbook->fresh()->status->value);
-        $this->assertDatabaseHas('poin_mutasi', [
-            'user_id' => $this->crew->id,
-            'sumber' => PoinSumber::Logbook->value,
-            'sumber_id' => $logbook->id,
-        ]);
+        app(LogbookService::class)->setujui($logbook, $superAdmin, $logbook->versi);
     }
 
     public function test_kegiatan_batal_menolak_kiriman_logbook(): void

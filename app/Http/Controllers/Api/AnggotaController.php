@@ -45,7 +45,6 @@ class AnggotaController extends Controller
             'absensi' => fn ($q) => $q->where('user_id', $user->id),
             'anggota' => fn ($q) => $q->where('users.id', $user->id),
             'logbook' => fn ($q) => $q->where('user_id', $user->id)->latest('id'),
-            'nilai' => fn ($q) => $q->where('user_id', $user->id),
         ])
             ->whereHas('anggota', fn ($q) => $q->where('users.id', $user->id))
             ->orderByDesc('tanggal')
@@ -107,11 +106,7 @@ class AnggotaController extends Controller
             'lokasi' => $k->lokasi,
             'deskripsi' => $k->deskripsi,
             'status' => $k->status,
-            'tugas_saya' => $k->anggota->firstWhere('id', $user->id)?->pivot?->tugas
-                ?? \DB::table('kegiatan_anggota')
-                    ->where('kegiatan_id', $k->id)
-                    ->where('user_id', $user->id)
-                    ->value('tugas'),
+            'tugas_saya' => $k->anggota->firstWhere('id', $user->id)?->pivot?->tugas,
             'buka_at' => $mulai->copy()->subHour()->toIso8601String(),
             'tutup_at' => $selesai->toIso8601String(),
             'sedang_terbuka' => $k->status->aktif()
@@ -121,7 +116,6 @@ class AnggotaController extends Controller
                 && ! in_array($absensi?->status?->value, ['hadir', 'terlambat', 'izin', 'sakit'], true),
             'absensi' => $absensi?->only(['status', 'waktu_scan', 'waktu_terima']),
             'logbook' => $k->logbook->first(),
-            'nilai' => $k->nilai->first(),
         ];
     }
 
@@ -148,7 +142,6 @@ class AnggotaController extends Controller
             'absensi' => fn ($q) => $q->where('user_id', $user->id),
             'anggota' => fn ($q) => $q->where('users.id', $user->id),
             'logbook' => fn ($q) => $q->where('user_id', $user->id)->latest('id'),
-            'nilai' => fn ($q) => $q->where('user_id', $user->id),
         ])
             ->whereHas('anggota', fn ($q) => $q->where('users.id', $user->id))
             ->whereDate('tanggal', $hariIni)
@@ -160,7 +153,6 @@ class AnggotaController extends Controller
             'absensi' => fn ($q) => $q->where('user_id', $user->id),
             'anggota' => fn ($q) => $q->where('users.id', $user->id),
             'logbook' => fn ($q) => $q->where('user_id', $user->id)->latest('id'),
-            'nilai' => fn ($q) => $q->where('user_id', $user->id),
         ])
             ->whereHas('anggota', fn ($q) => $q->where('users.id', $user->id))
             ->whereDate('tanggal', '>=', $hariIni)

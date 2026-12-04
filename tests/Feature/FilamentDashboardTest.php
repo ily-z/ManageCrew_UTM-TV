@@ -101,6 +101,50 @@ class FilamentDashboardTest extends TestCase
             ->assertDontSee('Anggota Host');
     }
 
+    public function test_klasemen_memperbarui_poin_setelah_mutasi_baru(): void
+    {
+        $divisi = Division::create(['nama' => 'Reporter', 'slug' => 'reporter']);
+
+        $koordinator = User::factory()->create([
+            'role' => 'staff_ahli',
+            'divisi_id' => $divisi->id,
+            'status_aktif' => true,
+        ]);
+        $anggota = User::factory()->create([
+            'name' => 'Anggota Reporter',
+            'role' => 'staff_muda',
+            'divisi_id' => $divisi->id,
+            'status_aktif' => true,
+        ]);
+
+        Livewire::actingAs($koordinator)
+            ->test(KlasemenDivisi::class)
+            ->assertOk()
+            ->assertDontSee('>10</span>', false);
+
+        PoinMutasi::create([
+            'user_id' => $anggota->id,
+            'sumber' => PoinSumber::Piket,
+            'sumber_id' => 1,
+            'periode' => now()->toDateString(),
+            'nilai' => 10,
+        ]);
+
+        Livewire::actingAs($koordinator)
+            ->test(KlasemenDivisi::class)
+            ->assertOk()
+            ->assertSee('>10</span>', false);
+    }
+
+    public function test_laporan_bulanan_mengabaikan_parameter_bulan_tidak_valid(): void
+    {
+        $admin = User::factory()->create(['role' => 'super_admin', 'status_aktif' => true]);
+
+        $this->actingAs($admin)
+            ->get('/superadmin/laporan-bulanan?bulan=bukan-bulan')
+            ->assertOk();
+    }
+
     public function test_laporan_absensi_hanya_untuk_admin_utama(): void
     {
         $crew = User::factory()->create(['role' => 'staff_muda', 'status_aktif' => true]);
@@ -110,19 +154,19 @@ class FilamentDashboardTest extends TestCase
         $this->actingAs($admin)->get('/superadmin/laporan/absensi')->assertOk();
     }
 
-    public function test_super_admin_bisa_melakukan_apa_yang_admin_bisa(): void
+    public function test_super_admin_hanya_membaca_evaluasi_bulanan(): void
     {
         $superAdmin = User::factory()->create(['role' => 'super_admin', 'status_aktif' => true]);
         $admin = User::factory()->create(['role' => 'admin', 'status_aktif' => true]);
         $staffAhli = User::factory()->create(['role' => 'staff_ahli', 'status_aktif' => true]);
         $staffMuda = User::factory()->create(['role' => 'staff_muda', 'status_aktif' => true]);
 
-        $this->assertTrue($superAdmin->canEvaluateMonthly());
-        $this->assertSame($admin->canEvaluateMonthly(), $superAdmin->canEvaluateMonthly());
+        $this->assertFalse($superAdmin->canEvaluateMonthly());
+        $this->assertTrue($admin->canEvaluateMonthly());
         $this->assertTrue($staffAhli->canEvaluateMonthly());
         $this->assertFalse($staffMuda->canEvaluateMonthly());
 
-        Livewire::actingAs($superAdmin)
+        Livewire::actingAs($admin)
             ->test(CreateEvaluasiBulanan::class)
             ->fillForm([
                 'user_id' => $staffMuda->id,
@@ -134,7 +178,7 @@ class FilamentDashboardTest extends TestCase
 
         $this->assertDatabaseHas('evaluasi_bulanan', [
             'user_id' => $staffMuda->id,
-            'penilai_id' => $superAdmin->id,
+            'penilai_id' => $admin->id,
             'catatan' => 'Kinerja bulan ini baik.',
         ]);
     }

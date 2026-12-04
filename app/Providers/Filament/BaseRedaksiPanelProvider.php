@@ -28,19 +28,26 @@ abstract class BaseRedaksiPanelProvider extends PanelProvider
 
     protected bool $isDefault = false;
 
+    protected string $dashboardPage = Dashboard::class;
+
     public function panel(Panel $panel): Panel
     {
         $panel = $panel
             ->id($this->panelId)
             ->path($this->panelPath)
-            ->brandName('Redaksi')
+            ->brandName('UTM TV Redaksi')
+            ->brandLogo(fn () => asset('img/logo-utmtv.png'))
+            ->brandLogoHeight('1.75rem')
+            ->favicon(asset('img/logo-utmtv.png'))
+            ->viteTheme('resources/css/filament/admin/theme.css')
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::hex('#283593'),
+                'gray' => Color::Slate,
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
-                Dashboard::class,
+                $this->dashboardPage,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([

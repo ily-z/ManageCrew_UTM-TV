@@ -6,6 +6,8 @@ use App\Filament\Resources\StaffMudaResource\Pages\ListStaffMuda;
 use App\Models\Division;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\User as SocialiteUser;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -77,6 +79,43 @@ class RolePanelTest extends TestCase
             $this->withHeader('Referer', config('app.url').'/login')
                 ->postJson('/api/auth/logout');
         }
+    }
+
+    public function test_google_callback_mengarahkan_panel_ke_backend_dan_crew_ke_frontend(): void
+    {
+        $superAdmin = User::factory()->create([
+            'email' => 'superadmin.oauth@example.com',
+            'role' => 'super_admin',
+            'status_aktif' => true,
+        ]);
+
+        Socialite::shouldReceive('driver->user')->once()->andReturn(SocialiteUser::fake([
+            'id' => 'google-superadmin',
+            'email' => $superAdmin->email,
+            'name' => $superAdmin->name,
+        ]));
+
+        $this->get('/api/auth/google/callback')->assertRedirect(url('/superadmin'));
+
+        $this->assertAuthenticatedAs($superAdmin);
+
+        $crew = User::factory()->create([
+            'email' => 'crew.oauth@example.com',
+            'role' => 'staff_muda',
+            'status_aktif' => true,
+        ]);
+
+        Socialite::shouldReceive('driver->user')->once()->andReturn(SocialiteUser::fake([
+            'id' => 'google-crew',
+            'email' => $crew->email,
+            'name' => $crew->name,
+        ]));
+
+        $frontend = rtrim(config('app.frontend_url') ?: env('FRONTEND_URL', url('/')), '/');
+
+        $this->get('/api/auth/google/callback')->assertRedirect($frontend.'/staff-muda');
+
+        $this->assertAuthenticatedAs($crew);
     }
 
     public function test_menu_super_admin_lengkap(): void

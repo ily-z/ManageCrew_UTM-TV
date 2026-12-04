@@ -1,18 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronLeft, FileText, Home, LogOut, NotebookPen, Star, User } from 'lucide-react';
 import { AuthProvider, useAuth } from './auth.jsx';
 import { ThemeProvider, ThemeToggle } from './theme.jsx';
-import { Avatar, ROLE_LABEL, formatDate, homeForRole, todayWib } from './ui.jsx';
+import { Avatar, PageFallback, ROLE_LABEL, Spinner, formatDate, homeForRole, isCrewRole, todayWib } from './ui.jsx';
 import Login from './pages/Login.jsx';
 import OAuthCallback from './pages/OAuthCallback.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Absen from './pages/Absen.jsx';
-import Izin from './pages/Izin.jsx';
-import Logbook from './pages/Logbook.jsx';
-import Nilai from './pages/Nilai.jsx';
-import Profil from './pages/Profil.jsx';
+
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Absen = lazy(() => import('./pages/Absen.jsx'));
+const Izin = lazy(() => import('./pages/Izin.jsx'));
+const Logbook = lazy(() => import('./pages/Logbook.jsx'));
+const Nilai = lazy(() => import('./pages/Nilai.jsx'));
+const Profil = lazy(() => import('./pages/Profil.jsx'));
 
 const NAV = [
     { to: '/staff-muda', label: 'Beranda', icon: Home },
@@ -25,7 +26,7 @@ const NAV = [
 const SIDEBAR_NAV = NAV.filter((item) => item.to !== '/staff-muda/profil');
 
 function isStaffRole(role) {
-    return Boolean(role) && !['staff_muda', 'crew', 'anggota'].includes(role);
+    return Boolean(role) && !isCrewRole(role);
 }
 
 const PAGE_META = [
@@ -61,10 +62,18 @@ function Shell({ children }) {
     const [accountOpen, setAccountOpen] = useState(false);
     const accountRef = useRef(null);
     const accountButtonRef = useRef(null);
+    const mainRef = useRef(null);
+    const previousPath = useRef(location.pathname);
     const isHome = location.pathname === '/staff-muda';
 
     useEffect(() => {
         setAccountOpen(false);
+    }, [location.pathname]);
+
+    useEffect(() => {
+        if (previousPath.current === location.pathname) return;
+        previousPath.current = location.pathname;
+        mainRef.current?.focus({ preventScroll: true });
     }, [location.pathname]);
 
     useEffect(() => {
@@ -107,7 +116,7 @@ function Shell({ children }) {
     }
 
     return (
-        <div className="min-h-screen bg-page text-body antialiased">
+        <div className="min-h-dvh bg-page text-body antialiased">
             <a
                 href="#konten"
                 className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-brand-text focus:shadow-lg"
@@ -115,205 +124,228 @@ function Shell({ children }) {
                 Lewati ke konten
             </a>
 
-            {!modeFokus && <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface-glass backdrop-blur-xl md:flex">
-                <Link to="/staff-muda" className="flex items-center gap-3 px-5 py-6">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white ring-1 ring-line">
-                        <img src="/img/logo-utmtv.png" alt="" className="h-6 w-auto" />
-                    </span>
-                    <span className="min-w-0">
-                        <span className="block text-[15px] font-bold tracking-tight text-ink">UTM TV</span>
-                        <span className="block text-[11px] font-medium text-mute-faint">Portal Crew</span>
-                    </span>
-                </Link>
+            {!modeFokus && (
+                <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface-glass backdrop-blur-xl md:flex">
+                    <Link to="/staff-muda" className="flex items-center gap-3 px-5 py-6">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white ring-1 ring-line">
+                            <img src="/img/logo-utmtv.png" alt="" className="h-6 w-auto" />
+                        </span>
+                        <span className="min-w-0">
+                            <span className="block text-[15px] font-bold tracking-tight text-ink">UTM TV</span>
+                            <span className="block text-[11px] font-medium text-mute-faint">Portal Crew</span>
+                        </span>
+                    </Link>
 
-                <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4" aria-label="Navigasi utama">
-                    {SIDEBAR_NAV.map((n) => {
-                        const Icon = n.icon;
-                        return (
-                            <NavLink
-                                key={n.to}
-                                to={n.to}
-                                end={n.to === '/staff-muda'}
-                                className={({ isActive }) =>
-                                    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition ${
-                                        isActive
-                                            ? 'bg-brand text-white shadow-sm shadow-brand/20'
-                                            : 'text-mute-soft hover:bg-surface-soft hover:text-ink'
-                                    }`
-                                }
-                            >
-                                {({ isActive }) => (
-                                    <>
-                                        <Icon size={18} strokeWidth={isActive ? 2.2 : 1.9} />
-                                        {n.label}
-                                        {isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white/80" aria-hidden="true" />}
-                                    </>
-                                )}
-                            </NavLink>
-                        );
-                    })}
+                    <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4" aria-label="Navigasi utama">
+                        {SIDEBAR_NAV.map((n) => {
+                            const Icon = n.icon;
+                            return (
+                                <NavLink
+                                    key={n.to}
+                                    to={n.to}
+                                    end={n.to === '/staff-muda'}
+                                    className={({ isActive }) =>
+                                        `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200 ease-soft ${
+                                            isActive
+                                                ? 'bg-brand/[0.09] text-brand-text dark:bg-brand-2/15 dark:text-brand-2'
+                                                : 'text-mute-soft hover:bg-surface-soft hover:text-ink'
+                                        }`
+                                    }
+                                >
+                                    {({ isActive }) => (
+                                        <>
+                                            <Icon size={18} strokeWidth={isActive ? 2.2 : 1.9} />
+                                            {n.label}
+                                            {isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-brand dark:bg-brand-2" aria-hidden="true" />}
+                                        </>
+                                    )}
+                                </NavLink>
+                            );
+                        })}
+                    </nav>
+                </aside>
+            )}
 
-                </nav>
-            </aside>}
-
-            {!modeFokus && <header
-                className="sticky top-0 z-20 border-b border-line bg-page-glass backdrop-blur-xl md:hidden"
-                style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-            >
-                <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
-                    {isHome ? (
-                        <Link to="/staff-muda" className="flex min-w-0 items-center gap-2.5">
-                            <img src="/img/logo-utmtv.png" alt="" className="h-8 w-auto" />
-                            <span className="min-w-0">
-                                <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-mute-faint">
-                                    Portal Crew
+            {!modeFokus && (
+                <header
+                    className="sticky top-0 z-20 border-b border-line bg-page-glass backdrop-blur-xl md:hidden"
+                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+                >
+                    <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
+                        {isHome ? (
+                            <Link to="/staff-muda" className="flex min-w-0 items-center gap-2.5">
+                                <img src="/img/logo-utmtv.png" alt="" className="h-8 w-auto" />
+                                <span className="min-w-0">
+                                    <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-mute-faint">
+                                        Portal Crew
+                                    </span>
+                                    <span className="block truncate text-[15px] font-semibold leading-tight text-ink">
+                                        UTM TV
+                                    </span>
                                 </span>
-                                <span className="block truncate text-[15px] font-semibold leading-tight text-ink">
-                                    UTM TV
-                                </span>
-                            </span>
-                        </Link>
-                    ) : (
-                        <div className="flex min-w-0 items-center gap-1.5">
-                            <button
-                                type="button"
-                                onClick={kembali}
-                                aria-label="Kembali"
-                                className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-mute-soft transition hover:bg-surface-soft hover:text-strong"
-                            >
-                                <ChevronLeft size={20} />
-                            </button>
-                            <span className="flex min-w-0 items-center gap-2">
-                                <img src="/img/logo-utmtv.png" alt="" className="h-6 w-auto" />
-                                <span className="truncate text-[14px] font-semibold tracking-tight text-ink">
-                                    UTM TV
-                                </span>
-                            </span>
-                        </div>
-                    )}
-                    <div className="flex shrink-0 items-center gap-1">
-                        <ThemeToggle />
-                        <Link
-                            to="/staff-muda/profil"
-                            aria-label="Buka profil"
-                            className="rounded-full ring-2 ring-white transition hover:ring-brand-2/40 active:scale-95 dark:ring-page"
-                        >
-                            <Avatar user={user} size="sm" />
-                        </Link>
-                    </div>
-                </div>
-            </header>}
-
-            <div className={modeFokus ? '' : 'md:pl-64'}>
-                {!modeFokus && <header className="sticky top-0 z-20 hidden border-b border-line bg-page-glass backdrop-blur-xl md:block">
-                    <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-8 py-3">
-                        <div className="min-w-0">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-mute-faint">
-                                {meta.eyebrow}
-                            </p>
-                            <p className="truncate text-[18px] font-semibold leading-tight tracking-tight text-ink">
-                                {meta.title}
-                            </p>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-2">
-                            <span className="hidden text-[12px] font-medium text-mute-faint lg:inline">
-                                {formatDate(todayWib())}
-                            </span>
-                            <ThemeToggle />
-                            <span className="mx-1 hidden h-6 w-px bg-line sm:block" aria-hidden="true" />
-                            <div className="relative" ref={accountRef}>
+                            </Link>
+                        ) : (
+                            <div className="flex min-w-0 items-center gap-1.5">
                                 <button
                                     type="button"
-                                    ref={accountButtonRef}
-                                    onClick={() => setAccountOpen((v) => !v)}
-                                    aria-expanded={accountOpen}
-                                    aria-controls="akun-menu"
-                                    className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-surface-soft"
+                                    onClick={kembali}
+                                    aria-label="Kembali"
+                                    className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-mute-soft transition hover:bg-surface-soft hover:text-strong"
                                 >
-                                    <Avatar user={user} size="sm" />
-                                    <span className="hidden min-w-0 text-left sm:block">
-                                        <span className="block max-w-[160px] truncate text-[13px] font-semibold text-strong">
-                                            {user?.name}
-                                        </span>
-                                        <span className="block max-w-[160px] truncate text-[11px] text-mute-faint">
-                                            {user?.divisi || ROLE_LABEL[user?.role] || user?.role}
-                                        </span>
-                                    </span>
-                                    <ChevronDown
-                                        size={15}
-                                        className={`hidden text-mute-ghost transition-transform sm:block ${accountOpen ? 'rotate-180' : ''}`}
-                                        aria-hidden="true"
-                                    />
+                                    <ChevronLeft size={20} />
                                 </button>
-
-                                {accountOpen && (
-                                    <nav
-                                        id="akun-menu"
-                                        aria-label="Menu akun"
-                                        className="absolute right-0 mt-2 w-60 rounded-2xl border border-line bg-surface p-1.5 shadow-xl ring-1 ring-line"
-                                    >
-                                        <div className="px-3 py-2">
-                                            <p className="truncate text-[13px] font-semibold text-strong">{user?.name}</p>
-                                            <p className="truncate text-[11px] text-mute-faint">{user?.email}</p>
-                                        </div>
-                                        <div className="my-1 h-px bg-line" aria-hidden="true" />
-                                        <Link
-                                            to="/staff-muda/profil"
-                                            className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-mute transition hover:bg-surface-soft hover:text-strong"
-                                        >
-                                            <User size={16} /> Profil saya
-                                        </Link>
-                                        <button
-                                            type="button"
-                                            onClick={handleLogout}
-                                            className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
-                                        >
-                                            <LogOut size={16} /> Keluar
-                                        </button>
-                                    </nav>
-                                )}
+                                <div className="min-w-0">
+                                    <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-mute-faint">
+                                        {meta.eyebrow}
+                                    </span>
+                                    <span className="block truncate text-[15px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                                        {meta.title}
+                                    </span>
+                                </div>
                             </div>
+                        )}
+                        <div className="flex shrink-0 items-center gap-1">
+                            <ThemeToggle />
+                            <Link
+                                to="/staff-muda/profil"
+                                aria-label="Buka profil"
+                                className="rounded-full ring-2 ring-white transition hover:ring-brand-2/40 active:scale-95 dark:ring-page"
+                            >
+                                <Avatar user={user} size="sm" />
+                            </Link>
                         </div>
                     </div>
-                </header>}
+                </header>
+            )}
 
-                <main id="konten" className={`mx-auto max-w-3xl px-4 pt-5 md:max-w-5xl md:px-8 md:pb-12 md:pt-8 ${modeFokus ? 'pb-12' : 'pb-32'}`}>
+            <div className={modeFokus ? '' : 'md:pl-64'}>
+                {!modeFokus && (
+                    <header className="sticky top-0 z-20 hidden border-b border-line bg-page-glass backdrop-blur-xl md:block">
+                        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-8 py-2.5">
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-mute-faint">{meta.eyebrow}</p>
+                                <p className="truncate text-sm font-semibold leading-tight text-strong">{meta.title}</p>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                                <span className="hidden text-xs font-medium text-mute-faint lg:inline">
+                                    {formatDate(todayWib())}
+                                </span>
+                                <ThemeToggle />
+                                <span className="mx-1 hidden h-6 w-px bg-line sm:block" aria-hidden="true" />
+                                <div className="relative" ref={accountRef}>
+                                    <button
+                                        type="button"
+                                        ref={accountButtonRef}
+                                        onClick={() => setAccountOpen((v) => !v)}
+                                        aria-expanded={accountOpen}
+                                        aria-controls="akun-menu"
+                                        className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-surface-soft"
+                                    >
+                                        <Avatar user={user} size="sm" />
+                                        <span className="hidden min-w-0 text-left sm:block">
+                                            <span className="block max-w-[160px] truncate text-[13px] font-semibold text-strong">
+                                                {user?.name}
+                                            </span>
+                                            <span className="block max-w-[160px] truncate text-[11px] text-mute-faint">
+                                                {user?.divisiRelasi?.nama || user?.divisi || ROLE_LABEL[user?.role] || user?.role}
+                                            </span>
+                                        </span>
+                                        <ChevronDown
+                                            size={15}
+                                            className={`hidden text-mute-ghost transition-transform sm:block ${accountOpen ? 'rotate-180' : ''}`}
+                                            aria-hidden="true"
+                                        />
+                                    </button>
+
+                                    {accountOpen && (
+                                        <nav
+                                            id="akun-menu"
+                                            aria-label="Menu akun"
+                                            className="absolute right-0 mt-2 w-60 rounded-2xl border border-line bg-surface p-1.5 shadow-float ring-1 ring-line"
+                                        >
+                                            <div className="px-3 py-2">
+                                                <p className="truncate text-[13px] font-semibold text-strong">{user?.name}</p>
+                                                <p className="truncate text-[11px] text-mute-faint">{user?.email}</p>
+                                            </div>
+                                            <div className="my-1 h-px bg-line" aria-hidden="true" />
+                                            <Link
+                                                to="/staff-muda/profil"
+                                                className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-mute transition hover:bg-surface-soft hover:text-strong"
+                                            >
+                                                <User size={16} /> Profil saya
+                                            </Link>
+                                            <button
+                                                type="button"
+                                                onClick={handleLogout}
+                                                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                                            >
+                                                <LogOut size={16} /> Keluar
+                                            </button>
+                                        </nav>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+                )}
+
+                <main
+                    id="konten"
+                    ref={mainRef}
+                    tabIndex={-1}
+                    className={`mx-auto max-w-3xl px-4 pt-5 md:max-w-5xl md:px-8 md:pb-12 md:pt-8 ${modeFokus ? 'pb-12 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)]' : 'pb-32'} focus:outline-none`}
+                >
                     {children}
                 </main>
             </div>
 
-            {!modeFokus && <nav
-                className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface-glass backdrop-blur-xl md:hidden"
-                style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-                aria-label="Navigasi bawah"
-            >
-                <div className="mx-auto grid max-w-3xl grid-cols-5 gap-1 px-2 py-1.5">
-                    {NAV.map((n) => {
-                        const Icon = n.icon;
-                        return (
-                            <NavLink
-                                key={n.to}
-                                to={n.to}
-                                end={n.to === '/staff-muda'}
-                                className={({ isActive }) =>
-                                    `relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition ${
-                                        isActive ? 'bg-brand/10 text-brand-text dark:bg-brand-2/15' : 'text-mute-faint hover:text-mute'
-                                    }`
-                                }
-                            >
-                                {({ isActive }) => (
-                                    <>
-                                        {isActive && <span className="absolute top-1 h-1 w-1 rounded-full bg-brand" aria-hidden="true" />}
-                                        <Icon size={21} strokeWidth={isActive ? 2.2 : 1.7} />
-                                        {n.label}
-                                    </>
-                                )}
-                            </NavLink>
-                        );
-                    })}
-                </div>
-            </nav>}
+            {!modeFokus && (
+                <nav
+                    className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface-glass backdrop-blur-xl md:hidden"
+                    style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+                    aria-label="Navigasi bawah"
+                >
+                    <div className="mx-auto grid max-w-3xl grid-cols-5 gap-1 px-2 py-1.5">
+                        {NAV.map((n) => {
+                            const Icon = n.icon;
+                            return (
+                                <NavLink
+                                    key={n.to}
+                                    to={n.to}
+                                    end={n.to === '/staff-muda'}
+                                    className={({ isActive }) =>
+                                        `flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-semibold leading-none transition duration-200 ease-soft ${
+                                            isActive ? 'text-brand-text dark:text-brand-2' : 'text-mute-faint hover:text-mute'
+                                        }`
+                                    }
+                                >
+                                    {({ isActive }) => (
+                                        <>
+                                            <span className={`flex h-7 w-12 items-center justify-center rounded-full transition duration-200 ease-soft ${isActive ? 'bg-brand/[0.09] dark:bg-brand-2/15' : ''}`}>
+                                                <Icon size={20} strokeWidth={isActive ? 2.2 : 1.7} />
+                                            </span>
+                                            {n.label}
+                                        </>
+                                    )}
+                                </NavLink>
+                            );
+                        })}
+                    </div>
+                </nav>
+            )}
+        </div>
+    );
+}
+
+function PanelRedirect({ to }) {
+    useEffect(() => {
+        window.location.replace(to);
+    }, [to]);
+
+    return (
+        <div className="flex min-h-dvh items-center justify-center bg-page">
+            <Spinner />
         </div>
     );
 }
@@ -322,14 +354,18 @@ function Protected({ children }) {
     const { user, loading } = useAuth();
     if (loading) {
         return (
-            <div className="flex min-h-screen items-center justify-center bg-page">
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-mute-ghost border-t-brand" />
+            <div className="flex min-h-dvh items-center justify-center bg-page">
+                <Spinner />
             </div>
         );
     }
     if (!user) return <Navigate to="/login" replace />;
-    if (isStaffRole(user.role)) return <Navigate to={homeForRole(user.role)} replace />;
-    return <Shell>{children}</Shell>;
+    if (isStaffRole(user.role)) return <PanelRedirect to={homeForRole(user.role)} />;
+    return (
+        <Shell>
+            <Suspense fallback={<PageFallback />}>{children}</Suspense>
+        </Shell>
+    );
 }
 
 export default function App() {

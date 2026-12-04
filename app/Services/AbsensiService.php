@@ -12,6 +12,7 @@ use App\Models\Kegiatan;
 use App\Models\KoreksiAbsensi;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -46,6 +47,27 @@ class AbsensiService
         $statusDiminta = StatusAbsensi::from($data['status']);
         if (! in_array($statusDiminta, [StatusAbsensi::Hadir, StatusAbsensi::Izin, StatusAbsensi::Sakit], true)) {
             throw ValidationException::withMessages(['status' => 'Status absensi tidak dikenal.']);
+        }
+
+        if (! in_array($tipe, ['piket', 'kegiatan'], true)) {
+            throw ValidationException::withMessages(['tipe' => 'Jenis absensi tidak dikenal.']);
+        }
+
+        $kunci = $data['kunci_permintaan'] ?? null;
+        $absensiClass = $tipe === 'piket' ? AbsensiPiket::class : AbsensiKegiatan::class;
+        $kolomReferensi = $tipe === 'piket' ? 'jadwal_piket_id' : 'kegiatan_id';
+
+        // Kirim ulang dengan kunci yang sama harus mengembalikan hasil tersimpan,
+        // termasuk setelah jam sesi ditutup atau lampiran tidak dikirim ulang.
+        if ($kunci) {
+            $tersimpan = $absensiClass::where($kolomReferensi, $referenceId)
+                ->where('user_id', $user->id)
+                ->where('kunci_permintaan', $kunci)
+                ->first();
+
+            if ($tersimpan) {
+                return [$tersimpan, $tipe, true];
+            }
         }
 
         [$absensiClass, $kolomReferensi, $referensi, $mulai, $selesai, $periode] = $this->resolveReferensi(
@@ -84,81 +106,106 @@ class AbsensiService
             }
         }
 
-        $kunci = $data['kunci_permintaan'] ?? null;
+        try {
+            return DB::transaction(function () use (
+                $absensiClass,
+                $kolomReferensi,
+                $referenceId,
+                $user,
+                $statusDiminta,
+                $data,
+                $kanal,
+                $now,
+                $mulai,
+                $periode,
+                $kunci,
+                $tipe,
+            ) {
+                /** @var AbsensiPiket|AbsensiKegiatan|null $absensi */
+                $absensi = $absensiClass::where($kolomReferensi, $referenceId)
+                    ->where('user_id', $user->id)
+                    ->lockForUpdate()
+                    ->first();
 
-        return DB::transaction(function () use (
-            $absensiClass,
-            $kolomReferensi,
-            $referenceId,
-            $user,
-            $statusDiminta,
-            $data,
-            $kanal,
-            $now,
-            $mulai,
-            $periode,
-            $kunci,
-            $tipe,
-        ) {
-            /** @var AbsensiPiket|AbsensiKegiatan|null $absensi */
-            $absensi = $absensiClass::where($kolomReferensi, $referenceId)
+                if ($absensi && $kunci && $absensi->kunci_permintaan === $kunci) {
+                    return [$absensi, $tipe, true];
+                }
+
+                if ($absensi && in_array($absensi->status, [StatusAbsensi::Hadir, StatusAbsensi::Terlambat], true)) {
+                    throw ValidationException::withMessages([
+                        'status' => "Anda sudah tercatat dengan status '{$absensi->status->getLabel()}' pada sesi ini.",
+                    ]);
+                }
+
+                if (! $absensi) {
+                    $absensi = new $absensiClass;
+                    $absensi->{$kolomReferensi} = $referenceId;
+                    $absensi->user_id = $user->id;
+                }
+
+                $statusAkhir = $statusDiminta;
+                $waktuScan = null;
+
+                if ($statusDiminta === StatusAbsensi::Hadir) {
+                    $batasTerlambat = $mulai->copy()->addMinutes(self::TOLERANSI_TERLAMBAT_MENIT);
+                    $statusAkhir = $now->lte($batasTerlambat) ? StatusAbsensi::Hadir : StatusAbsensi::Terlambat;
+                    $waktuScan = $now;
+                }
+
+                $absensi->status = $statusAkhir;
+                $absensi->waktu_scan = $waktuScan;
+                $absensi->waktu_terima = $now;
+                $absensi->dikirim_via = $kanal;
+                $absensi->keterangan = $data['keterangan'] ?? null;
+                $absensi->kunci_permintaan = $kunci;
+                $absensi->foto_file = $data['foto_file'] ?? $absensi->foto_file;
+                $absensi->bukti_file = $data['bukti_file'] ?? $absensi->bukti_file;
+
+                if (isset($data['lokasi_lat'])) {
+                    $absensi->lokasi_lat = $data['lokasi_lat'];
+                }
+                if (isset($data['lokasi_lng'])) {
+                    $absensi->lokasi_lng = $data['lokasi_lng'];
+                }
+
+                if ($statusAkhir === StatusAbsensi::Hadir || $statusAkhir === StatusAbsensi::Terlambat) {
+                    $absensi->status_approval_izin = null;
+                } else {
+                    $absensi->status_approval_izin = StatusApprovalIzin::Pending;
+                }
+
+                $absensi->save();
+
+                $this->sinkronkanPoin($absensi, $tipe, $periode);
+
+                return [$absensi->refresh(), $tipe, false];
+            });
+        } catch (QueryException $e) {
+            if (! $this->pelanggaranUnik($e)) {
+                throw $e;
+            }
+
+            // Dua permintaan identik bisa menyentuh batas unik (sesi, user) atau
+            // (user, kunci) secara bersamaan. Kembalikan baris yang sudah tersimpan.
+            $tersimpan = $absensiClass::where($kolomReferensi, $referenceId)
                 ->where('user_id', $user->id)
-                ->lockForUpdate()
+                ->when($kunci, fn ($q) => $q->where('kunci_permintaan', $kunci))
                 ->first();
 
-            if ($absensi && $kunci && $absensi->kunci_permintaan === $kunci) {
-                return [$absensi, $tipe, true];
+            if (! $tersimpan) {
+                throw $e;
             }
 
-            if ($absensi && in_array($absensi->status, [StatusAbsensi::Hadir, StatusAbsensi::Terlambat], true)) {
-                throw ValidationException::withMessages([
-                    'status' => "Anda sudah tercatat dengan status '{$absensi->status->getLabel()}' pada sesi ini.",
-                ]);
-            }
+            return [$tersimpan, $tipe, true];
+        }
+    }
 
-            if (! $absensi) {
-                $absensi = new $absensiClass;
-                $absensi->{$kolomReferensi} = $referenceId;
-                $absensi->user_id = $user->id;
-            }
+    private function pelanggaranUnik(QueryException $e): bool
+    {
+        $kode = (string) $e->getCode();
 
-            $statusAkhir = $statusDiminta;
-            $waktuScan = null;
-
-            if ($statusDiminta === StatusAbsensi::Hadir) {
-                $batasTerlambat = $mulai->copy()->addMinutes(self::TOLERANSI_TERLAMBAT_MENIT);
-                $statusAkhir = $now->lte($batasTerlambat) ? StatusAbsensi::Hadir : StatusAbsensi::Terlambat;
-                $waktuScan = $now;
-            }
-
-            $absensi->status = $statusAkhir;
-            $absensi->waktu_scan = $waktuScan;
-            $absensi->waktu_terima = $now;
-            $absensi->dikirim_via = $kanal;
-            $absensi->keterangan = $data['keterangan'] ?? null;
-            $absensi->kunci_permintaan = $kunci;
-            $absensi->foto_file = $data['foto_file'] ?? $absensi->foto_file;
-            $absensi->bukti_file = $data['bukti_file'] ?? $absensi->bukti_file;
-
-            if (isset($data['lokasi_lat'])) {
-                $absensi->lokasi_lat = $data['lokasi_lat'];
-            }
-            if (isset($data['lokasi_lng'])) {
-                $absensi->lokasi_lng = $data['lokasi_lng'];
-            }
-
-            if ($statusAkhir === StatusAbsensi::Hadir || $statusAkhir === StatusAbsensi::Terlambat) {
-                $absensi->status_approval_izin = null;
-            } else {
-                $absensi->status_approval_izin = StatusApprovalIzin::Pending;
-            }
-
-            $absensi->save();
-
-            $this->sinkronkanPoin($absensi, $tipe, $periode);
-
-            return [$absensi->refresh(), $tipe, false];
-        });
+        return in_array($kode, ['23000', '23505'], true)
+            || str_contains(strtolower($e->getMessage()), 'unique');
     }
 
     public function koreksi(

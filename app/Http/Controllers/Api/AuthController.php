@@ -86,7 +86,16 @@ class AuthController extends Controller
         Auth::guard('web')->login($user, true);
         $request->session()->regenerate();
 
-        return redirect()->away($this->frontendUrl($user->role->homePath()));
+        return redirect()->away($this->homeUrlFor($user));
+    }
+
+    private function homeUrlFor(User $user): string
+    {
+        $home = $user->role->homePath();
+
+        return $user->role === UserRole::StaffMuda
+            ? $this->frontendUrl($home)
+            : url($home);
     }
 
     public function me(Request $request): JsonResponse

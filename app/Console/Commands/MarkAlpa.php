@@ -34,11 +34,24 @@ class MarkAlpa extends Command
             ->join('jadwal_piket as j', 'j.id', '=', 'a.jadwal_piket_id')
             ->where('a.status', StatusAbsensi::BelumAbsen->value)
             ->where(function ($q) use ($tanggal, $jam) {
-                $q->whereDate('j.hari', '<', $tanggal)
-                    ->orWhere(function ($q2) use ($tanggal, $jam) {
-                        $q2->whereDate('j.hari', '=', $tanggal)
-                            ->whereTime('j.jam_selesai', '<', $jam);
-                    });
+                $q->where(function ($sub) use ($tanggal, $jam) {
+                    // Jadwal hari sebelumnya: sesi normal sudah lewat, sedangkan
+                    // sesi lintas hari baru Alpa setelah jam selesainya lewat hari ini.
+                    $sub->whereDate('j.hari', '<', $tanggal)
+                        ->where(function ($selesai) use ($jam) {
+                            $selesai->whereColumn('j.jam_selesai', '>=', 'j.jam_mulai')
+                                ->orWhere(function ($lintas) use ($jam) {
+                                    $lintas->whereColumn('j.jam_selesai', '<', 'j.jam_mulai')
+                                        ->whereTime('j.jam_selesai', '<=', $jam);
+                                });
+                        });
+                })->orWhere(function ($sub) use ($tanggal, $jam) {
+                    // Jadwal hari ini: sesi lintas hari berakhir besok, jadi jangan
+                    // ditandai Alpa sebelum tanggal berganti.
+                    $sub->whereDate('j.hari', '=', $tanggal)
+                        ->whereColumn('j.jam_selesai', '>=', 'j.jam_mulai')
+                        ->whereTime('j.jam_selesai', '<', $jam);
+                });
             })
             ->update([
                 'a.status' => StatusAbsensi::Alpa->value,
@@ -51,11 +64,23 @@ class MarkAlpa extends Command
             ->where('a.status', StatusAbsensi::BelumAbsen->value)
             ->whereIn('k.status', ['berjalan', 'selesai'])
             ->where(function ($q) use ($tanggal, $jam) {
-                $q->whereDate('k.tanggal', '<', $tanggal)
-                    ->orWhere(function ($q2) use ($tanggal, $jam) {
-                        $q2->whereDate('k.tanggal', '=', $tanggal)
-                            ->whereTime('k.waktu_selesai', '<', $jam);
-                    });
+                $q->where(function ($sub) use ($tanggal, $jam) {
+                    // Kegiatan hari sebelumnya: sesi normal sudah lewat, sedangkan
+                    // sesi lintas hari baru Alpa setelah jam selesainya lewat hari ini.
+                    $sub->whereDate('k.tanggal', '<', $tanggal)
+                        ->where(function ($selesai) use ($jam) {
+                            $selesai->whereColumn('k.waktu_selesai', '>=', 'k.waktu_mulai')
+                                ->orWhere(function ($lintas) use ($jam) {
+                                    $lintas->whereColumn('k.waktu_selesai', '<', 'k.waktu_mulai')
+                                        ->whereTime('k.waktu_selesai', '<=', $jam);
+                                });
+                        });
+                })->orWhere(function ($sub) use ($tanggal, $jam) {
+                    // Kegiatan hari ini: sesi lintas hari berakhir besok.
+                    $sub->whereDate('k.tanggal', '=', $tanggal)
+                        ->whereColumn('k.waktu_selesai', '>=', 'k.waktu_mulai')
+                        ->whereTime('k.waktu_selesai', '<', $jam);
+                });
             })
             ->update([
                 'a.status' => StatusAbsensi::Alpa->value,

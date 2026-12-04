@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable implements FilamentUser
@@ -64,6 +65,19 @@ class User extends Authenticatable implements FilamentUser
     public function divisiNama(): ?string
     {
         return $this->divisiRelasi?->nama ?? $this->divisi;
+    }
+
+    public function fotoUrl(): string
+    {
+        if (blank($this->foto)) {
+            return 'https://ui-avatars.com/api/?name='.urlencode($this->name).'&background=FEF3C7&color=B45309';
+        }
+
+        if (str_starts_with($this->foto, 'http') || str_starts_with($this->foto, 'data:')) {
+            return $this->foto;
+        }
+
+        return Storage::disk('public')->url($this->foto);
     }
 
     public function isAdminUtama(): bool

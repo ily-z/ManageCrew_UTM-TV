@@ -54,12 +54,14 @@ enum UserRole: string implements HasColor, HasLabel
 
     public function canApproveLogbook(): bool
     {
-        return in_array($this, [self::SuperAdmin, self::StaffAhli], true);
+        // Admin Utama hanya membaca logbook; keputusan ada pada koordinator.
+        return $this === self::StaffAhli;
     }
 
     public function canEvaluateMonthly(): bool
     {
-        return in_array($this, [self::SuperAdmin, self::Admin, self::StaffAhli], true);
+        // Admin Utama hanya membaca evaluasi; penilaian oleh Pimred/Redaktur dan koordinator.
+        return in_array($this, [self::Admin, self::StaffAhli], true);
     }
 
     public function canManageOperations(): bool

@@ -50,7 +50,7 @@ class UserResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
+        $query = parent::getEloquentQuery()->with('divisiRelasi');
         $user = auth()->user();
 
         if ($user?->isKoordinator() && $user->divisi_id) {

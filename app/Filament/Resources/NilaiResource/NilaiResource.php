@@ -51,7 +51,12 @@ class NilaiResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
+        $query = parent::getEloquentQuery()->with([
+            'kegiatan:id,nama',
+            'user:id,name,divisi_id',
+            'user.divisiRelasi:id,nama',
+            'penilai:id,name',
+        ]);
         $user = auth()->user();
 
         if ($user?->isKoordinator() && $user->divisi_id) {

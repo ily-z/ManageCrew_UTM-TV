@@ -1,0 +1,77 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../app/Support/**/*';
+@source '../../../../resources/views/filament/**/*';
+
+.fi-body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside),
+.fi-ta-ctn,
+.fi-modal-window {
+    border-radius: 1rem;
+}
+
+.fi-logo {
+    object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* Dashboard polish */
+.fi-page-Dashboard .fi-header-heading {
+    letter-spacing: -0.02em;
+}
+
+.fi-wi-stats-overview-stat {
+    transition:
+        transform 160ms ease,
+        box-shadow 160ms ease,
+        border-color 160ms ease;
+}
+
+a.fi-wi-stats-overview-stat:hover {
+    transform: translateY(-2px);
+    border-color: var(--gray-300);
+    box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.18);
+}
+
+.dark a.fi-wi-stats-overview-stat:hover {
+    border-color: var(--gray-600);
+}
+
+.fi-wi-stats-overview-stat-value {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+}
+
+.fi-wi-chart .fi-section {
+    height: 100%;
+}
+
+.fi-wi-chart canvas {
+    max-width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fi-wi-stats-overview-stat {
+        transition: none;
+    }
+
+    a.fi-wi-stats-overview-stat:hover {
+        transform: none;
+    }
+}

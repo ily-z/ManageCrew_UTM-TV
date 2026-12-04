@@ -48,7 +48,11 @@ class AbsensiKegiatanResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
+        $query = parent::getEloquentQuery()->with([
+            'user:id,name,divisi_id',
+            'user.divisiRelasi:id,nama',
+            'kegiatan:id,nama,tanggal',
+        ]);
         $user = auth()->user();
 
         if ($user?->isKoordinator() && $user->divisi_id) {

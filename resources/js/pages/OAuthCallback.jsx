@@ -1,20 +1,28 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import { homeForRole } from '../ui.jsx';
+import { Spinner, homeForRole, isCrewHome } from '../ui.jsx';
 
 export default function OAuthCallback() {
     const navigate = useNavigate();
 
     useEffect(() => {
         api('/auth/me', { redirectOn401: false })
-            .then((d) => navigate(homeForRole(d.user?.role), { replace: true }))
+            .then((d) => {
+                const tujuan = homeForRole(d.user?.role);
+
+                if (isCrewHome(tujuan)) {
+                    navigate(tujuan, { replace: true });
+                } else {
+                    window.location.replace(tujuan);
+                }
+            })
             .catch(() => navigate('/login?error=google', { replace: true }));
     }, []);
 
     return (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-page">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-mute-ghost border-t-amber-500" />
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-page">
+            <Spinner />
             <p className="text-[13px] text-mute-soft">Menyelesaikan login…</p>
         </div>
     );

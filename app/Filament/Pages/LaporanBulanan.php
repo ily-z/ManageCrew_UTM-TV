@@ -32,7 +32,12 @@ class LaporanBulanan extends Page
 
     public function mount(): void
     {
-        $this->bulan = request('bulan') ?? Carbon::now(config('app.redaksi_timezone', 'Asia/Jakarta'))->format('Y-m');
+        $bulan = request('bulan');
+
+        $this->bulan = is_string($bulan) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $bulan)
+            ? $bulan
+            : Carbon::now(config('app.redaksi_timezone', 'Asia/Jakarta'))->format('Y-m');
+
         $this->divisiId = request('divisi_id') ?: null;
     }
 

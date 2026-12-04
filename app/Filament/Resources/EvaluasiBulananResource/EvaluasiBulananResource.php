@@ -53,7 +53,11 @@ class EvaluasiBulananResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery();
+        $query = parent::getEloquentQuery()->with([
+            'user:id,name,divisi_id',
+            'user.divisiRelasi:id,nama',
+            'penilai:id,name',
+        ]);
         $user = auth()->user();
 
         // Koordinator hanya melihat dan menilai anggota divisinya sendiri.
